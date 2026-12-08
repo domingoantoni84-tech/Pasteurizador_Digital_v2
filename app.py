@@ -1,5 +1,5 @@
 import base64
-import json
+import io
 import os
 
 import matplotlib.pyplot as plt
@@ -80,6 +80,57 @@ RECIPES_DB = {
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.0, 36.0, 48.0, 59.0, 61.0, 60.5, 52.0, 40.0, 31.0, 26.0, 24.0],
     },
+    "003 - 354ml Can - 14 PU, 90000 Bph CS": {
+        "product_no": "003",
+        "name": "354ml Can - 14 PU, 90000 Bph CS",
+        "volume_ml": 354,
+        "setpoint_pu": 14.0,
+        "capacity_bph": 90000,
+        "diameter_m": 0.06612,
+        "heat_capacity_jk": 1492.23,
+        "avg_heat_up_coeff": 0.007509,
+        "avg_heat_down_coeff": 0.008056,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [29.5, 38.0, 50.0, 60.0, 62.0, 61.5, 53.5, 41.0, 31.5, 26.5, 24.0],
+    },
+    "004 - 354ml Can - 20 PU, 90000 Bph CS": {
+        "product_no": "004",
+        "name": "354ml Can - 20 PU, 90000 Bph CS",
+        "volume_ml": 354,
+        "setpoint_pu": 20.0,
+        "capacity_bph": 90000,
+        "diameter_m": 0.06612,
+        "heat_capacity_jk": 1492.23,
+        "avg_heat_up_coeff": 0.007509,
+        "avg_heat_down_coeff": 0.008056,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 40.0, 52.5, 61.5, 63.0, 62.5, 55.0, 42.0, 32.0, 27.0, 24.0],
+    },
+    "005 - 354ml Can - 35 PU, 85000 Bph CS": {
+        "product_no": "005",
+        "name": "354ml Can - 35 PU, 85000 Bph CS",
+        "volume_ml": 354,
+        "setpoint_pu": 35.0,
+        "capacity_bph": 85000,
+        "diameter_m": 0.06612,
+        "heat_capacity_jk": 1492.23,
+        "avg_heat_up_coeff": 0.007509,
+        "avg_heat_down_coeff": 0.008056,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.5, 43.5, 56.0, 63.5, 64.5, 64.0, 56.5, 43.5, 32.0, 27.0, 24.0],
+    },
     "006 - 473ml Can - 34 PU, 79000 Bph CS": {
         "product_no": "006",
         "name": "473ml Can - 34 PU, 79000 Bph CS",
@@ -96,6 +147,74 @@ RECIPES_DB = {
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 44.0, 57.0, 64.0, 65.0, 64.5, 57.0, 44.0, 32.0, 27.0, 24.0],
+    },
+    "007 - 473ml Can - 12 PU, 79000 Bph CS": {
+        "product_no": "007",
+        "name": "473ml Can - 12 PU, 79000 Bph CS",
+        "volume_ml": 473,
+        "setpoint_pu": 12.0,
+        "capacity_bph": 79000,
+        "diameter_m": 0.066,
+        "heat_capacity_jk": 5200.62,
+        "avg_heat_up_coeff": 0.0065,
+        "avg_heat_down_coeff": 0.0064,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [29.0, 36.5, 48.5, 59.5, 61.5, 61.0, 52.5, 40.5, 31.0, 26.0, 24.0],
+    },
+    "008 - 473ml Can - 15 PU, 79000 Bph CS": {
+        "product_no": "008",
+        "name": "473ml Can - 15 PU, 79000 Bph CS",
+        "volume_ml": 473,
+        "setpoint_pu": 15.0,
+        "capacity_bph": 79000,
+        "diameter_m": 0.066,
+        "heat_capacity_jk": 5200.62,
+        "avg_heat_up_coeff": 0.0065,
+        "avg_heat_down_coeff": 0.0064,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [29.5, 38.5, 50.5, 60.5, 62.5, 62.0, 54.0, 41.5, 31.5, 26.5, 24.0],
+    },
+    "009 - 473ml Can - 20 PU, 79000 Bph CS": {
+        "product_no": "009",
+        "name": "473ml Can - 20 PU, 79000 Bph CS",
+        "volume_ml": 473,
+        "setpoint_pu": 20.0,
+        "capacity_bph": 79000,
+        "diameter_m": 0.066,
+        "heat_capacity_jk": 5200.62,
+        "avg_heat_up_coeff": 0.0065,
+        "avg_heat_down_coeff": 0.0064,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 40.5, 53.0, 62.0, 63.5, 63.0, 55.5, 42.5, 32.0, 27.0, 24.0],
+    },
+    "010 - 473ml Can - 30 PU, 79000 Bph CS": {
+        "product_no": "010",
+        "name": "473ml Can - 30 PU, 79000 Bph CS",
+        "volume_ml": 473,
+        "setpoint_pu": 30.0,
+        "capacity_bph": 79000,
+        "diameter_m": 0.066,
+        "heat_capacity_jk": 5200.62,
+        "avg_heat_up_coeff": 0.0065,
+        "avg_heat_down_coeff": 0.0064,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 43.0, 56.0, 63.5, 64.5, 64.0, 56.5, 43.0, 32.0, 27.0, 24.0],
     },
     "011 - 710ml Can - 30 PU, 60000 Bph CS": {
         "product_no": "011",
@@ -114,6 +233,91 @@ RECIPES_DB = {
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 43.0, 56.0, 63.5, 64.5, 64.0, 56.5, 43.0, 32.0, 27.0, 24.0],
     },
+    "012 - 710ml Can - 12 PU, 60000 Bph CS": {
+        "product_no": "012",
+        "name": "710ml Can - 12 PU, 60000 Bph CS",
+        "volume_ml": 710,
+        "setpoint_pu": 12.0,
+        "capacity_bph": 60000,
+        "diameter_m": 0.0737,
+        "heat_capacity_jk": 3002.76,
+        "avg_heat_up_coeff": 0.006034,
+        "avg_heat_down_coeff": 0.005872,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [29.0, 36.5, 48.5, 59.5, 61.5, 61.0, 52.5, 40.5, 31.0, 26.0, 24.0],
+    },
+    "013 - 710ml Can - 15 PU, 60000 Bph CS": {
+        "product_no": "013",
+        "name": "710ml Can - 15 PU, 60000 Bph CS",
+        "volume_ml": 710,
+        "setpoint_pu": 15.0,
+        "capacity_bph": 60000,
+        "diameter_m": 0.0737,
+        "heat_capacity_jk": 3002.76,
+        "avg_heat_up_coeff": 0.006034,
+        "avg_heat_down_coeff": 0.005872,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [29.5, 38.5, 50.5, 60.5, 62.5, 62.0, 54.0, 41.5, 31.5, 26.5, 24.0],
+    },
+    "014 - 710ml Can - 20 PU, 60000 Bph CS": {
+        "product_no": "014",
+        "name": "710ml Can - 20 PU, 60000 Bph CS",
+        "volume_ml": 710,
+        "setpoint_pu": 20.0,
+        "capacity_bph": 60000,
+        "diameter_m": 0.0737,
+        "heat_capacity_jk": 3002.76,
+        "avg_heat_up_coeff": 0.006034,
+        "avg_heat_down_coeff": 0.005872,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 40.5, 53.0, 62.0, 63.5, 63.0, 55.5, 42.5, 32.0, 27.0, 24.0],
+    },
+    "015 - 710ml Can - 35 PU, 55000 Bph CS": {
+        "product_no": "015",
+        "name": "710ml Can - 35 PU, 55000 Bph CS",
+        "volume_ml": 710,
+        "setpoint_pu": 35.0,
+        "capacity_bph": 55000,
+        "diameter_m": 0.0737,
+        "heat_capacity_jk": 3002.76,
+        "avg_heat_up_coeff": 0.006034,
+        "avg_heat_down_coeff": 0.005872,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.5, 43.5, 56.0, 63.5, 64.5, 64.0, 56.5, 43.5, 32.0, 27.0, 24.0],
+    },
+    "016 - 355ml Bottle - 30 PU, 85000 Bph CS": {
+        "product_no": "016",
+        "name": "355ml Bottle - 30 PU, 85000 Bph CS",
+        "volume_ml": 355,
+        "setpoint_pu": 30.0,
+        "capacity_bph": 85000,
+        "diameter_m": 0.0618,
+        "heat_capacity_jk": 1733.0,
+        "avg_heat_up_coeff": 0.004083,
+        "avg_heat_down_coeff": 0.00383,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 44.0, 57.0, 63.5, 64.5, 64.0, 56.5, 43.0, 32.0, 27.0, 24.0],
+    },
     "017 - 355ml Bottle - 10 PU, 85000 Bph CS": {
         "product_no": "017",
         "name": "355ml Bottle - 10 PU, 85000 Bph CS",
@@ -130,6 +334,57 @@ RECIPES_DB = {
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.5, 39.0, 52.0, 61.5, 63.0, 62.5, 54.0, 41.5, 31.5, 26.5, 24.0],
+    },
+    "018 - 355ml Bottle - 15 PU, 85000 Bph CS": {
+        "product_no": "018",
+        "name": "355ml Bottle - 15 PU, 85000 Bph CS",
+        "volume_ml": 355,
+        "setpoint_pu": 15.0,
+        "capacity_bph": 85000,
+        "diameter_m": 0.0618,
+        "heat_capacity_jk": 1733.0,
+        "avg_heat_up_coeff": 0.004083,
+        "avg_heat_down_coeff": 0.00383,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [29.5, 40.5, 53.5, 62.0, 63.5, 63.0, 54.5, 42.0, 31.5, 26.5, 24.0],
+    },
+    "019 - 355ml Bottle - 20 PU, 85000 Bph CS": {
+        "product_no": "019",
+        "name": "355ml Bottle - 20 PU, 85000 Bph CS",
+        "volume_ml": 355,
+        "setpoint_pu": 20.0,
+        "capacity_bph": 85000,
+        "diameter_m": 0.0618,
+        "heat_capacity_jk": 1733.0,
+        "avg_heat_up_coeff": 0.004083,
+        "avg_heat_down_coeff": 0.00383,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 42.0, 55.0, 62.5, 64.0, 63.5, 55.5, 42.5, 32.0, 27.0, 24.0],
+    },
+    "020 - 355ml Bottle - 35 PU, 78000 Bph CS": {
+        "product_no": "020",
+        "name": "355ml Bottle - 35 PU, 78000 Bph CS",
+        "volume_ml": 355,
+        "setpoint_pu": 35.0,
+        "capacity_bph": 78000,
+        "diameter_m": 0.0618,
+        "heat_capacity_jk": 1733.0,
+        "avg_heat_up_coeff": 0.004083,
+        "avg_heat_down_coeff": 0.00383,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.5, 44.5, 57.5, 64.0, 65.0, 64.5, 57.0, 43.5, 32.0, 27.0, 24.0],
     },
     "021 - 975ml Bottle - 30 PU, 21000 Bph CS": {
         "product_no": "021",
@@ -148,6 +403,74 @@ RECIPES_DB = {
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 45.0, 58.0, 64.5, 65.5, 65.0, 57.5, 44.0, 32.0, 27.0, 24.0],
     },
+    "022 - 975ml Bottle - 12 PU, 21000 Bph CS": {
+        "product_no": "022",
+        "name": "975ml Bottle - 12 PU, 21000 Bph CS",
+        "volume_ml": 975,
+        "setpoint_pu": 12.0,
+        "capacity_bph": 21000,
+        "diameter_m": 0.0874,
+        "heat_capacity_jk": 4781.46,
+        "avg_heat_up_coeff": 0.001989,
+        "avg_heat_down_coeff": 0.001798,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [29.0, 39.5, 52.5, 61.5, 63.0, 62.5, 54.0, 41.5, 31.5, 26.5, 24.0],
+    },
+    "023 - 975ml Bottle - 15 PU, 21000 Bph CS": {
+        "product_no": "023",
+        "name": "975ml Bottle - 15 PU, 21000 Bph CS",
+        "volume_ml": 975,
+        "setpoint_pu": 15.0,
+        "capacity_bph": 21000,
+        "diameter_m": 0.0874,
+        "heat_capacity_jk": 4781.46,
+        "avg_heat_up_coeff": 0.001989,
+        "avg_heat_down_coeff": 0.001798,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [29.5, 41.0, 54.0, 62.5, 64.0, 63.5, 55.0, 42.0, 31.5, 26.5, 24.0],
+    },
+    "024 - 975ml Bottle - 20 PU, 21000 Bph CS": {
+        "product_no": "024",
+        "name": "975ml Bottle - 20 PU, 21000 Bph CS",
+        "volume_ml": 975,
+        "setpoint_pu": 20.0,
+        "capacity_bph": 21000,
+        "diameter_m": 0.0874,
+        "heat_capacity_jk": 4781.46,
+        "avg_heat_up_coeff": 0.001989,
+        "avg_heat_down_coeff": 0.001798,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 43.0, 56.0, 63.5, 64.5, 64.0, 56.0, 43.0, 32.0, 27.0, 24.0],
+    },
+    "025 - 975ml Bottle - 35 PU, 19000 Bph CS": {
+        "product_no": "025",
+        "name": "975ml Bottle - 35 PU, 19000 Bph CS",
+        "volume_ml": 975,
+        "setpoint_pu": 35.0,
+        "capacity_bph": 19000,
+        "diameter_m": 0.0874,
+        "heat_capacity_jk": 4781.46,
+        "avg_heat_up_coeff": 0.001989,
+        "avg_heat_down_coeff": 0.001798,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.5, 45.5, 58.5, 65.0, 66.0, 65.5, 58.0, 44.5, 32.0, 27.0, 24.0],
+    },
     "026 - Lata 410 - Fila Quilmes - 10 PU, 85000 Bph CS": {
         "product_no": "026",
         "name": "Lata 410 - Fila Quilmes - 10 PU, 85000 Bph CS",
@@ -164,6 +487,142 @@ RECIPES_DB = {
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.0, 33.0, 46.0, 55.5, 60.5, 61.0, 60.5, 43.0, 34.0, 29.0, 22.0],
+    },
+    "027 - Lata 410 - Fila Quilmes - 14 PU, 85000 Bph CS": {
+        "product_no": "027",
+        "name": "Lata 410 - Fila Quilmes - 14 PU, 85000 Bph CS",
+        "volume_ml": 411,
+        "setpoint_pu": 14.0,
+        "capacity_bph": 85000,
+        "diameter_m": 0.06071,
+        "heat_capacity_jk": 1733.09,
+        "avg_heat_up_coeff": 0.008016,
+        "avg_heat_down_coeff": 0.006618,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 22.5,
+        "min_temp_pu_pickup_c": 50.0,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [29.5, 35.0, 48.0, 57.5, 61.5, 62.0, 61.0, 43.5, 34.0, 29.0, 22.5],
+    },
+    "028 - Lata 410 - Fila Quilmes - 20 PU, 85000 Bph CS": {
+        "product_no": "028",
+        "name": "Lata 410 - Fila Quilmes - 20 PU, 85000 Bph CS",
+        "volume_ml": 411,
+        "setpoint_pu": 20.0,
+        "capacity_bph": 85000,
+        "diameter_m": 0.06071,
+        "heat_capacity_jk": 1733.09,
+        "avg_heat_up_coeff": 0.008016,
+        "avg_heat_down_coeff": 0.006618,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 23.0,
+        "min_temp_pu_pickup_c": 50.0,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 37.5, 50.5, 59.5, 62.5, 63.0, 61.5, 44.0, 34.5, 29.5, 23.0],
+    },
+    "029 - Lata 410 - Fila Quilmes - 30 PU, 80000 Bph CS": {
+        "product_no": "029",
+        "name": "Lata 410 - Fila Quilmes - 30 PU, 80000 Bph CS",
+        "volume_ml": 411,
+        "setpoint_pu": 30.0,
+        "capacity_bph": 80000,
+        "diameter_m": 0.06071,
+        "heat_capacity_jk": 1733.09,
+        "avg_heat_up_coeff": 0.008016,
+        "avg_heat_down_coeff": 0.006618,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 24.0,
+        "min_temp_pu_pickup_c": 50.0,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.5, 40.5, 53.5, 62.0, 64.0, 64.0, 62.0, 44.5, 34.5, 29.5, 24.0],
+    },
+    "030 - 354ml Can - 12 PU, 90000 Bph CS": {
+        "product_no": "030",
+        "name": "354ml Can - 12 PU, 90000 Bph CS",
+        "volume_ml": 354,
+        "setpoint_pu": 12.0,
+        "capacity_bph": 90000,
+        "diameter_m": 0.06612,
+        "heat_capacity_jk": 1492.23,
+        "avg_heat_up_coeff": 0.007509,
+        "avg_heat_down_coeff": 0.008056,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [29.0, 36.0, 48.0, 59.0, 61.0, 60.5, 52.0, 40.0, 31.0, 26.0, 24.0],
+    },
+    "031 - 354ml Can - 25 PU, 85000 Bph CS": {
+        "product_no": "031",
+        "name": "354ml Can - 25 PU, 85000 Bph CS",
+        "volume_ml": 354,
+        "setpoint_pu": 25.0,
+        "capacity_bph": 85000,
+        "diameter_m": 0.06612,
+        "heat_capacity_jk": 1492.23,
+        "avg_heat_up_coeff": 0.007509,
+        "avg_heat_down_coeff": 0.008056,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 41.5, 54.0, 62.5, 63.5, 63.0, 55.5, 42.5, 32.0, 27.0, 24.0],
+    },
+    "032 - 473ml Can - 25 PU, 75000 Bph CS": {
+        "product_no": "032",
+        "name": "473ml Can - 25 PU, 75000 Bph CS",
+        "volume_ml": 473,
+        "setpoint_pu": 25.0,
+        "capacity_bph": 75000,
+        "diameter_m": 0.066,
+        "heat_capacity_jk": 5200.62,
+        "avg_heat_up_coeff": 0.0065,
+        "avg_heat_down_coeff": 0.0064,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 42.0, 54.5, 62.5, 64.0, 63.5, 56.0, 42.5, 32.0, 27.0, 24.0],
+    },
+    "033 - 710ml Can - 25 PU, 58000 Bph CS": {
+        "product_no": "033",
+        "name": "710ml Can - 25 PU, 58000 Bph CS",
+        "volume_ml": 710,
+        "setpoint_pu": 25.0,
+        "capacity_bph": 58000,
+        "diameter_m": 0.0737,
+        "heat_capacity_jk": 3002.76,
+        "avg_heat_up_coeff": 0.006034,
+        "avg_heat_down_coeff": 0.005872,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 42.0, 54.5, 62.5, 64.0, 63.5, 56.0, 42.5, 32.0, 27.0, 24.0],
+    },
+    "034 - 355ml Bottle - 25 PU, 80000 Bph CS": {
+        "product_no": "034",
+        "name": "355ml Bottle - 25 PU, 80000 Bph CS",
+        "volume_ml": 355,
+        "setpoint_pu": 25.0,
+        "capacity_bph": 80000,
+        "diameter_m": 0.0618,
+        "heat_capacity_jk": 1733.0,
+        "avg_heat_up_coeff": 0.004083,
+        "avg_heat_down_coeff": 0.00383,
+        "infeed_temp_c": 4.5,
+        "discharge_temp_c": 31.6,
+        "min_temp_pu_pickup_c": 50.8,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [30.0, 43.0, 56.0, 63.0, 64.5, 64.0, 56.0, 43.0, 32.0, 27.0, 24.0],
     },
     "999 - Boil-out": {
         "product_no": "999",
@@ -356,7 +815,12 @@ def build_plotly_chart(
     cursor_dist_m: float | None = None,
 ):
     df_clean = df_prof.copy()
-    for col in ["Distancia (m)", "Setpoint Cámara (°C)", "Temperatura de la botella (°C)", "UPs Acumuladas"]:
+    for col in [
+        "Distancia (m)",
+        "Setpoint Cámara (°C)",
+        "Temperatura de la botella (°C)",
+        "UPs Acumuladas",
+    ]:
         df_clean[col] = pd.to_numeric(df_clean[col], errors="coerce").ffill().bfill().fillna(0.0)
     df_clean["Cámara"] = df_clean["Cámara"].fillna("Cámara 1").astype(str)
 
@@ -683,7 +1147,6 @@ def main():
             step=0.1,
         )
 
-        # Complemento opcional: ruta .xlsx normalizado o carpeta con .txt de Krones
         fuente_krones_ruta = st.text_input(
             "Fuente Krones (.xlsx o carpeta .txt)",
             value="krones_recetas_pasteurizador_normalizado.xlsx"
@@ -725,7 +1188,7 @@ def main():
                 if base_rec["capacity_bph"] > 0
                 else 20000 * decks
             )
-            rec_token = f"db_{base_rec['product_no']}_{idx if False else receta_key}_{decks}_{n_zones}"
+            rec_token = f"db_{base_rec['product_no']}_{receta_key}_{decks}_{n_zones}"
 
     st.subheader("Parámetros Editables de la Receta")
     p1, p2, p3, p4 = st.columns(4)
@@ -902,85 +1365,4 @@ def main():
             uri = _img_to_data_uri(bottle_img_path)
             visual_html = f"""
             <div style="position:relative; width:100%; height:98px; background:#141820; border:1px solid #2b313c; border-radius:8px; margin-bottom:10px; overflow:hidden;">
-                <div style="position:absolute; left:0; right:0; bottom:10px; height:4px; background:#374151;"></div>
-                <div style="position:absolute; left:{pos_pct:.1f}%; bottom:12px; transform:translateX(-50%); text-align:center;">
-                    <img src="{uri}" alt="botella.png" style="height:70px; width:auto; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.65));" />
-                </div>
-            </div>
-            """
-            st.markdown(visual_html, unsafe_allow_html=True)
-        else:
-            st.caption(
-                "Coloca `botella.png` en `assets/botella.png` o en la raíz del proyecto "
-                "para mostrar la imagen del cursor."
-            )
-
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric(
-            "Posición / Cámara",
-            f"{float(row_c['Distancia (m)']):.2f} m",
-            delta=str(row_c["Cámara"]),
-        )
-        c2.metric("Setpoint Cámara (°C)", f"{float(row_c['Setpoint Cámara (°C)']):.1f} °C")
-        c3.metric(
-            "Temperatura de la botella (°C)",
-            f"{float(row_c['Temperatura de la botella (°C)']):.2f} °C",
-        )
-        c4.metric("UPs Acumuladas", f"{float(row_c['UPs Acumuladas']):.2f}")
-
-    chart_title = f"Perfil Térmico y UPs Acumuladas — {receta_activa['name']}"
-    try:
-        fig_pl = build_plotly_chart(
-            df_prof=df_prof,
-            zone_temps=zone_temps_arr,
-            zone_lengths_m=zone_lengths,
-            target_pu=float(receta_activa["setpoint_pu"]),
-            max_peak_c=63.5,
-            title_text=chart_title,
-            cursor_dist_m=float(dist_cursor),
-        )
-        st.plotly_chart(fig_pl, use_container_width=True)
-    except Exception:
-        fig_fb = build_matplotlib_fallback(
-            df_prof=df_prof,
-            zone_temps=zone_temps_arr,
-            zone_lengths_m=zone_lengths,
-            target_pu=float(receta_activa["setpoint_pu"]),
-            max_peak_c=63.5,
-            title_text=chart_title,
-            cursor_dist_m=float(dist_cursor),
-        )
-        st.pyplot(fig_fb, use_container_width=True)
-        plt.close(fig_fb)
-
-    if not df_prof.empty:
-        exp_col1, exp_col2, _ = st.columns([1.2, 1.2, 3.6])
-        csv_bytes = df_prof.to_csv(index=False).encode("utf-8-sig")
-        with exp_col1:
-            st.download_button(
-                label="Descargar Perfil (CSV)",
-                data=csv_bytes,
-                file_name=f"perfil_pasteurizador_{receta_activa['product_no']}.csv",
-                mime="text/csv",
-                key=f"dl_csv_{rec_token}",
-            )
-        try:
-            import io
-
-            xlsx_buf = io.BytesIO()
-            with pd.ExcelWriter(xlsx_buf, engine="openpyxl") as writer:
-                df_prof.to_excel(writer, index=False, sheet_name="Perfil_Simulado")
-            with exp_col2:
-                st.download_button(
-                    label="Descargar Perfil (Excel)",
-                    data=xlsx_buf.getvalue(),
-                    file_name=f"perfil_pasteurizador_{receta_activa['product_no']}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    key=f"dl_xlsx_{rec_token}",
-                )
-        except Exception:
-            pass
-
-
-if __name__ == "__main__":
-    main()
+                <div style="position:absolute;
