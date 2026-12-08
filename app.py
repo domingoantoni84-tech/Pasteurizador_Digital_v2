@@ -9,11 +9,58 @@ import plotly.graph_objects as go
 import streamlit as st
 from scipy.optimize import minimize
 
-from src.krones_complement import (
-    cargar_fuente_krones_complemento,
-    proponer_temperaturas_camaras,
-    verificar_pesos_pytorch,
-)
+try:
+    from src.krones_complement import (
+        cargar_fuente_krones_complemento,
+        proponer_temperaturas_camaras,
+        verificar_pesos_pytorch,
+    )
+except ImportError:
+    from pathlib import Path
+
+    def cargar_fuente_krones_complemento(
+        carpeta_str: str,
+        fallback_db: dict,
+        n_zones: int = 11,
+    ) -> dict:
+        p = Path(carpeta_str) if carpeta_str else Path("data_krones")
+        if not p.exists() or not p.is_dir():
+            return dict(fallback_db)
+        merged = dict(fallback_db)
+        for txt_file in sorted(p.glob("*.txt")):
+            try:
+                lineas = [ln.strip() for ln in txt_file.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
+                if lineas:
+                    rec_key = f"{txt_file.stem} - {lineas[0][:60]}"
+                    if rec_key not in merged:
+                        base_sample = next(iter(fallback_db.values()), {})
+                        merged[rec_key] = {
+                            **base_sample,
+                            "name": lineas[0][:80],
+                            "zone_setpoints_c": adapt_zone_setpoints(base_sample.get("zone_setpoints_c", []), n_zones),
+                        }
+            except Exception:
+                continue
+        return merged
+
+    def proponer_temperaturas_camaras(
+        max_zone_temps,
+        n_zones: int = 11,
+        ctrl_df=None,
+        recipe_id=None,
+        control_modes_str=None,
+    ):
+        temps = adapt_zone_setpoints(max_zone_temps, n_zones)
+        t_min = float(min(temps)) if temps else 24.0
+        t_max = float(max(temps)) if temps else 64.0
+        modes = [m.strip() for m in str(control_modes_str).split("+") if m.strip()] if control_modes_str else []
+        return temps, t_min, t_max, modes
+
+    def verificar_pesos_pytorch(pth_path: str) -> str:
+        if pth_path and os.path.exists(pth_path):
+            return f"Pesos PyTorch detectados en {pth_path}"
+        return ""
+
 
 try:
     import torch  # noqa: F401
