@@ -1365,4 +1365,83 @@ def main():
             uri = _img_to_data_uri(bottle_img_path)
             visual_html = f"""
             <div style="position:relative; width:100%; height:98px; background:#141820; border:1px solid #2b313c; border-radius:8px; margin-bottom:10px; overflow:hidden;">
-                <div style="position:absolute;
+                <div style="position:absolute; left:0; right:0; bottom:10px; height:4px; background:#374151;"></div>
+                <div style="position:absolute; left:{pos_pct:.1f}%; bottom:12px; transform:translateX(-50%); text-align:center;">
+                    <img src="{uri}" alt="botella.png" style="height:70px; width:auto; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.65));" />
+                </div>
+            </div>
+            """
+            st.markdown(visual_html, unsafe_allow_html=True)
+        else:
+            st.caption(
+                "Coloca `botella.png` en `assets/botella.png` o en la raíz del proyecto "
+                "para mostrar la imagen del cursor."
+            )
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric(
+            "Posición / Cámara",
+            f"{float(row_c['Distancia (m)']):.2f} m",
+            delta=str(row_c["Cámara"]),
+        )
+        c2.metric("Setpoint Cámara (°C)", f"{float(row_c['Setpoint Cámara (°C)']):.1f} °C")
+        c3.metric(
+            "Temperatura de la botella (°C)",
+            f"{float(row_c['Temperatura de la botella (°C)']):.2f} °C",
+        )
+        c4.metric("UPs Acumuladas", f"{float(row_c['UPs Acumuladas']):.2f}")
+
+    chart_title = f"Perfil Térmico y UPs Acumuladas — {receta_activa['name']}"
+    try:
+        fig_pl = build_plotly_chart(
+            df_prof=df_prof,
+            zone_temps=zone_temps_arr,
+            zone_lengths_m=zone_lengths,
+            target_pu=float(receta_activa["setpoint_pu"]),
+            max_peak_c=63.5,
+            title_text=chart_title,
+            cursor_dist_m=float(dist_cursor),
+        )
+        st.plotly_chart(fig_pl, use_container_width=True)
+    except Exception:
+        fig_fb = build_matplotlib_fallback(
+            df_prof=df_prof,
+            zone_temps=zone_temps_arr,
+            zone_lengths_m=zone_lengths,
+            target_pu=float(receta_activa["setpoint_pu"]),
+            max_peak_c=63.5,
+            title_text=chart_title,
+            cursor_dist_m=float(dist_cursor),
+        )
+        st.pyplot(fig_fb, use_container_width=True)
+        plt.close(fig_fb)
+
+    if not df_prof.empty:
+        exp_col1, exp_col2, _ = st.columns([1.2, 1.2, 3.6])
+        csv_bytes = df_prof.to_csv(index=False).encode("utf-8-sig")
+        with exp_col1:
+            st.download_button(
+                label="Descargar Perfil (CSV)",
+                data=csv_bytes,
+                file_name=f"perfil_pasteurizador_{receta_activa['product_no']}.csv",
+                mime="text/csv",
+                key=f"dl_csv_{rec_token}",
+            )
+        try:
+            xlsx_buf = io.BytesIO()
+            with pd.ExcelWriter(xlsx_buf, engine="openpyxl") as writer:
+                df_prof.to_excel(writer, index=False, sheet_name="Perfil_Simulado")
+            with exp_col2:
+                st.download_button(
+                    label="Descargar Perfil (Excel)",
+                    data=xlsx_buf.getvalue(),
+                    file_name=f"perfil_pasteurizador_{receta_activa['product_no']}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key=f"dl_xlsx_{rec_token}",
+                )
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    main()
