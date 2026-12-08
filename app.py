@@ -1,5 +1,5 @@
 import base64
-import io
+import json
 import os
 
 import matplotlib.pyplot as plt
@@ -11,6 +11,7 @@ from scipy.optimize import minimize
 
 from src.krones_complement import (
     cargar_fuente_krones_complemento,
+    proponer_temperaturas_camaras,
     verificar_pesos_pytorch,
 )
 
@@ -643,7 +644,6 @@ RECIPES_DB = {
     },
 }
 
-
 def _img_to_data_uri(img_path: str) -> str:
     with open(img_path, "rb") as f:
         b64 = base64.b64encode(f.read()).decode("utf-8")
@@ -727,6 +727,13 @@ def compute_initial_recipe_params(
         "past_par_z": 6.946803,
         "zone_setpoints_c": adapt_zone_setpoints(None, n_zones),
     }
+
+
+
+
+def speed_ms_to_cm_min(speed_ms: float) -> float:
+    """Convierte velocidad lineal de cinta de m/s a cm/min (1 m/s = 6000 cm/min)."""
+    return float(speed_ms) * 6000.0
 
 
 def simulate_tunnel(
@@ -815,12 +822,7 @@ def build_plotly_chart(
     cursor_dist_m: float | None = None,
 ):
     df_clean = df_prof.copy()
-    for col in [
-        "Distancia (m)",
-        "Setpoint Cámara (°C)",
-        "Temperatura de la botella (°C)",
-        "UPs Acumuladas",
-    ]:
+    for col in ["Distancia (m)", "Setpoint Cámara (°C)", "Temperatura de la botella (°C)", "UPs Acumuladas"]:
         df_clean[col] = pd.to_numeric(df_clean[col], errors="coerce").ffill().bfill().fillna(0.0)
     df_clean["Cámara"] = df_clean["Cámara"].fillna("Cámara 1").astype(str)
 
@@ -1147,6 +1149,7 @@ def main():
             step=0.1,
         )
 
+        # Complemento opcional: ruta .xlsx normalizado o carpeta con .txt de Krones
         fuente_krones_ruta = st.text_input(
             "Fuente Krones (.xlsx o carpeta .txt)",
             value="krones_recetas_pasteurizador_normalizado.xlsx"
@@ -1188,7 +1191,7 @@ def main():
                 if base_rec["capacity_bph"] > 0
                 else 20000 * decks
             )
-            rec_token = f"db_{base_rec['product_no']}_{receta_key}_{decks}_{n_zones}"
+            rec_token = f"db_{base_rec['product_no']}_{idx if False else receta_key}_{decks}_{n_zones}"
 
     st.subheader("Parámetros Editables de la Receta")
     p1, p2, p3, p4 = st.columns(4)
@@ -1290,8 +1293,24 @@ def main():
     speed_ms = bph_to_speed_ms(capacity_bph, receta_activa["diameter_m"], belt_width, decks)
     bph_real = speed_ms_to_bph(speed_ms, receta_activa["diameter_m"], belt_width, decks)
 
-    preset_temps = adapt_zone_setpoints(receta_activa.get("zone_setpoints_c"), n_zones)
-    active_temps = st.session_state.opt_map.get(rec_token, preset_temps)
+    propuesta_camaras, ctrl_t_min, ctrl_t_max, ctrl_modes = proponer_temperaturas_camaras(
+        max_zone_temps=receta_activa.get("zone_setpoints_c", []),
+        n_zones=n_zones,
+        ctrl_df=None,
+        recipe_id=receta_activa.get("recipe_id"),
+        control_modes_str="+".join(receta_activa.get("ctrl_modes", []))
+        if receta_activa.get("ctrl_modes")
+        else None,
+    )
+    if modo == "Receta de Base de Datos (tabProduct)":
+        modes_txt = f" | Modos: {' + '.join(ctrl_modes)}" if ctrl_modes else ""
+        st.info(
+            f"Propuesta automática de cámaras desde MaxSetpointTemperatureZone y CTRL_Strategy "
+            f"(Rango: {ctrl_t_min:.1f} °C – {ctrl_t_max:.1f} °C{modes_txt})."
+        )
+        active_temps = propuesta_camaras
+    else:
+        active_temps = st.session_state.opt_map.get(rec_token, propuesta_camaras)
     zone_lengths = np.full(n_zones, total_len / n_zones)
 
     st.subheader("Variables Operativas: Setpoints de Temperatura por Cámara")
@@ -1331,7 +1350,8 @@ def main():
         delta=f"Obj: {receta_activa['setpoint_pu']:.1f}",
     )
     k2.metric("Cadencia Operativa", f"{bph_real:,.0f} BPH", delta=arquitectura)
-    k3.metric("Velocidad Cinta", f"{speed_ms:.4f} m/s")
+    speed_cm_min = speed_ms_to_cm_min(speed_ms)
+    k3.metric("Velocidad Cinta", f"{speed_cm_min:,.1f} cm/min", delta=f"{speed_ms:.4f} m/s")
     k4.metric(
         "Temp. Descarga",
         f"{t_discharge:.2f} °C",
@@ -1428,6 +1448,8 @@ def main():
                 key=f"dl_csv_{rec_token}",
             )
         try:
+            import io
+
             xlsx_buf = io.BytesIO()
             with pd.ExcelWriter(xlsx_buf, engine="openpyxl") as writer:
                 df_prof.to_excel(writer, index=False, sheet_name="Perfil_Simulado")
