@@ -9,44 +9,11 @@ import plotly.graph_objects as go
 import streamlit as st
 from scipy.optimize import minimize
 
-try:
-    from src.krones_complement import (
-        cargar_fuente_krones_complemento,
-        proponer_temperaturas_camaras,
-        verificar_pesos_pytorch,
-    )
-except ImportError:
-    def cargar_fuente_krones_complemento(ruta_str, fallback_recipes_db, n_zones=11):
-        return dict(fallback_recipes_db)
-
-    def verificar_pesos_pytorch(pth_path="modelo_pasterutizador.pth"):
-        return None
-
-    def proponer_temperaturas_camaras(
-        max_zone_temps,
-        n_zones,
-        ctrl_df=None,
-        recipe_id=None,
-        control_modes_str=None,
-    ):
-        t_min, t_max = 15.0, 68.0
-        modes = [m.strip().upper() for m in str(control_modes_str or "").split("+") if m.strip()]
-        clean_vals = [
-            float(x) for x in (max_zone_temps or [])
-            if x is not None and pd.notna(x) and float(x) >= 0
-        ]
-        if not clean_vals:
-            arr = np.linspace(28.0, 62.0, n_zones)
-        elif len(clean_vals) == n_zones:
-            arr = np.asarray(clean_vals, dtype=float)
-        else:
-            arr = np.interp(
-                np.linspace(0.0, 1.0, n_zones),
-                np.linspace(0.0, 1.0, len(clean_vals)),
-                np.asarray(clean_vals, dtype=float),
-            )
-        propuesta = [round(float(np.clip(v, t_min, t_max)), 1) for v in arr]
-        return propuesta, t_min, t_max, modes
+from src.krones_complement import (
+    cargar_fuente_krones_complemento,
+    proponer_temperaturas_camaras,
+    verificar_pesos_pytorch,
+)
 
 try:
     import torch  # noqa: F401
@@ -66,6 +33,7 @@ BOTTLE_IMG_PATHS = ["assets/botella.png", "botella.png"]
 VOLUME_DEFAULTS = {
     330: {"can": (57.8, 10.5), "bottle": (61.5, 220.0)},
     340: {"can": (58.0, 11.0), "bottle": (61.8, 230.0)},
+    355: {"can": (59.2, 11.5), "bottle": (61.8, 245.0)},
     500: {"can": (66.0, 14.5), "bottle": (68.5, 310.0)},
     710: {"can": (73.7, 34.0), "bottle": (78.0, 460.0)},
     740: {"can": (75.0, 35.5), "bottle": (79.5, 480.0)},
@@ -92,7 +60,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.008056,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 42.0, 55.0, 63.0, 64.0, 63.5, 56.0, 43.0, 32.0, 27.0, 24.0],
@@ -109,7 +77,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.008056,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.0, 36.0, 48.0, 59.0, 61.0, 60.5, 52.0, 40.0, 31.0, 26.0, 24.0],
@@ -126,7 +94,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.008056,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.5, 38.0, 50.0, 60.0, 62.0, 61.5, 53.5, 41.0, 31.5, 26.5, 24.0],
@@ -143,7 +111,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.008056,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 40.0, 52.5, 61.5, 63.0, 62.5, 55.0, 42.0, 32.0, 27.0, 24.0],
@@ -160,7 +128,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.008056,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.5, 43.5, 56.0, 63.5, 64.5, 64.0, 56.5, 43.5, 32.0, 27.0, 24.0],
@@ -194,7 +162,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.0064,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.0, 36.5, 48.5, 59.5, 61.5, 61.0, 52.5, 40.5, 31.0, 26.0, 24.0],
@@ -211,7 +179,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.0064,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.5, 38.5, 50.5, 60.5, 62.5, 62.0, 54.0, 41.5, 31.5, 26.5, 24.0],
@@ -228,7 +196,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.0064,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 40.5, 53.0, 62.0, 63.5, 63.0, 55.5, 42.5, 32.0, 27.0, 24.0],
@@ -245,7 +213,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.0064,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 43.0, 56.0, 63.5, 64.5, 64.0, 56.5, 43.0, 32.0, 27.0, 24.0],
@@ -262,7 +230,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.005872,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 43.0, 56.0, 63.5, 64.5, 64.0, 56.5, 43.0, 32.0, 27.0, 24.0],
@@ -279,7 +247,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.005872,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.0, 36.5, 48.5, 59.5, 61.5, 61.0, 52.5, 40.5, 31.0, 26.0, 24.0],
@@ -296,7 +264,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.005872,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.5, 38.5, 50.5, 60.5, 62.5, 62.0, 54.0, 41.5, 31.5, 26.5, 24.0],
@@ -313,7 +281,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.005872,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 40.5, 53.0, 62.0, 63.5, 63.0, 55.5, 42.5, 32.0, 27.0, 24.0],
@@ -330,7 +298,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.005872,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.5, 43.5, 56.0, 63.5, 64.5, 64.0, 56.5, 43.5, 32.0, 27.0, 24.0],
@@ -347,7 +315,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.00383,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 44.0, 57.0, 63.5, 64.5, 64.0, 56.5, 43.0, 32.0, 27.0, 24.0],
@@ -364,7 +332,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.00383,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.5, 39.0, 52.0, 61.5, 63.0, 62.5, 54.0, 41.5, 31.5, 26.5, 24.0],
@@ -381,7 +349,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.00383,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.5, 40.5, 53.5, 62.0, 63.5, 63.0, 54.5, 42.0, 31.5, 26.5, 24.0],
@@ -398,7 +366,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.00383,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 42.0, 55.0, 62.5, 64.0, 63.5, 55.5, 42.5, 32.0, 27.0, 24.0],
@@ -415,7 +383,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.00383,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.5, 44.5, 57.5, 64.0, 65.0, 64.5, 57.0, 43.5, 32.0, 27.0, 24.0],
@@ -432,7 +400,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.001798,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 45.0, 58.0, 64.5, 65.5, 65.0, 57.5, 44.0, 32.0, 27.0, 24.0],
@@ -449,7 +417,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.001798,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.0, 39.5, 52.5, 61.5, 63.0, 62.5, 54.0, 41.5, 31.5, 26.5, 24.0],
@@ -466,7 +434,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.001798,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.5, 41.0, 54.0, 62.5, 64.0, 63.5, 55.0, 42.0, 31.5, 26.5, 24.0],
@@ -483,7 +451,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.001798,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 43.0, 56.0, 63.5, 64.5, 64.0, 56.0, 43.0, 32.0, 27.0, 24.0],
@@ -500,7 +468,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.001798,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.5, 45.5, 58.5, 65.0, 66.0, 65.5, 58.0, 44.5, 32.0, 27.0, 24.0],
@@ -517,7 +485,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.006618,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 21.93,
-        "min_temp_pu_pickup_c": 50.0,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.0, 33.0, 46.0, 55.5, 60.5, 61.0, 60.5, 43.0, 34.0, 29.0, 22.0],
@@ -534,7 +502,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.006618,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 22.5,
-        "min_temp_pu_pickup_c": 50.0,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.5, 35.0, 48.0, 57.5, 61.5, 62.0, 61.0, 43.5, 34.0, 29.0, 22.5],
@@ -551,7 +519,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.006618,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 23.0,
-        "min_temp_pu_pickup_c": 50.0,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 37.5, 50.5, 59.5, 62.5, 63.0, 61.5, 44.0, 34.5, 29.5, 23.0],
@@ -568,7 +536,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.006618,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 24.0,
-        "min_temp_pu_pickup_c": 50.0,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.5, 40.5, 53.5, 62.0, 64.0, 64.0, 62.0, 44.5, 34.5, 29.5, 24.0],
@@ -585,7 +553,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.008056,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [29.0, 36.0, 48.0, 59.0, 61.0, 60.5, 52.0, 40.0, 31.0, 26.0, 24.0],
@@ -602,7 +570,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.008056,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 41.5, 54.0, 62.5, 63.5, 63.0, 55.5, 42.5, 32.0, 27.0, 24.0],
@@ -619,7 +587,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.0064,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 42.0, 54.5, 62.5, 64.0, 63.5, 56.0, 42.5, 32.0, 27.0, 24.0],
@@ -636,7 +604,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.005872,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 42.0, 54.5, 62.5, 64.0, 63.5, 56.0, 42.5, 32.0, 27.0, 24.0],
@@ -653,7 +621,7 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.00383,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 31.6,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 43.0, 56.0, 63.0, 64.5, 64.0, 56.0, 43.0, 32.0, 27.0, 24.0],
@@ -670,13 +638,12 @@ RECIPES_DB = {
         "avg_heat_down_coeff": 0.0,
         "infeed_temp_c": 4.5,
         "discharge_temp_c": 0.0,
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": [25.0, 25.0, 25.0, 25.0, 25.0, 25.0, 25.0, 25.0, 25.0, 25.0, 25.0],
     },
 }
-
 
 def _img_to_data_uri(img_path: str) -> str:
     with open(img_path, "rb") as f:
@@ -756,11 +723,212 @@ def compute_initial_recipe_params(
         "avg_heat_down_coeff": round((props["u_down"] * area_eff_m2) / heat_capacity_jk, 6),
         "infeed_temp_c": float(infeed_temp_c),
         "discharge_temp_c": float(discharge_temp_c),
-        "min_temp_pu_pickup_c": 50.8,
+        "min_temp_pu_pickup_c": 55.0,
         "past_par_x": 60.0,
         "past_par_z": 6.946803,
         "zone_setpoints_c": adapt_zone_setpoints(None, n_zones),
     }
+
+
+
+
+
+def _parse_recetas_dataframe(df_m: pd.DataFrame, origen_label: str, n_zones: int = 11, df_mtz: pd.DataFrame | None = None) -> dict:
+    """Convierte un DataFrame de recetas (.csv o .xlsx) al diccionario de recetas de la app."""
+    if df_m is None or df_m.empty:
+        return {}
+
+    cols_map = {str(c).strip().lower(): c for c in df_m.columns}
+
+    def pick_col(candidates_cols):
+        for cc in candidates_cols:
+            if cc.lower() in cols_map:
+                return cols_map[cc.lower()]
+        for k_low, orig in cols_map.items():
+            for cc in candidates_cols:
+                if cc.lower() in k_low:
+                    return orig
+        return None
+
+    col_code = pick_col(["Product_Code", "Codigo", "Código", "ID", "Recipe_ID", "No"])
+    col_name = pick_col(["Recipe_Name", "Nombre", "Receta", "Producto", "Name", "Description"])
+    col_vol = pick_col(["Volume_ml", "Volumen", "Volume", "ml"])
+    col_pu = pick_col(["Target_PU", "Setpoint_PU", "PU", "UP"])
+    col_bph = pick_col(["Nominal_Speed_BPH", "Capacity_BPH", "BPH", "Velocidad", "Speed"])
+    col_ctype = pick_col(["Container_Type", "Envase", "Tipo_Envase", "Material"])
+
+    parsed_db = {}
+    for idx, row in df_m.iterrows():
+        raw_code = ""
+        if col_code is not None and pd.notna(row[col_code]):
+            raw_code = str(row[col_code]).strip()
+            if raw_code.endswith(".0"):
+                raw_code = raw_code[:-2]
+        if not raw_code:
+            raw_code = f"{idx + 1:03d}"
+        pcode = raw_code.zfill(3) if raw_code.isdigit() else raw_code
+
+        rname = ""
+        if col_name is not None and pd.notna(row[col_name]):
+            rname = str(row[col_name]).strip()
+        if not rname or rname.lower() == "nan":
+            for c in df_m.columns:
+                if c != col_code and pd.notna(row[c]):
+                    val_s = str(row[c]).strip()
+                    if val_s and not val_s.replace(".", "", 1).replace(",", "", 1).isdigit():
+                        rname = val_s
+                        break
+        if not rname:
+            rname = f"Receta {pcode}"
+
+        def to_float_safe(col_obj, default_val):
+            if col_obj is not None and pd.notna(row[col_obj]):
+                txt_v = str(row[col_obj]).strip().replace(",", ".")
+                num_v = pd.to_numeric(txt_v, errors="coerce")
+                if pd.notna(num_v):
+                    return float(num_v)
+            return float(default_val)
+
+        vol_num = to_float_safe(col_vol, 500.0)
+        vol_ml = int(round(vol_num)) if vol_num > 0 else 500
+        target_pu = to_float_safe(col_pu, 12.0)
+        bph_num = to_float_safe(col_bph, 60000.0)
+        cap_bph = int(round(bph_num)) if bph_num >= 0 else 60000
+        ctype = str(row[col_ctype]).strip() if (col_ctype is not None and pd.notna(row[col_ctype])) else ""
+
+        raw_z = []
+        for c in df_m.columns:
+            c_low = str(c).strip().lower()
+            if ("zone" in c_low or "camara" in c_low or "cámara" in c_low or "temp" in c_low) and (
+                "maxtemp" in c_low or "_c" in c_low or "zone_" in c_low or "camara_" in c_low
+            ):
+                if pd.notna(row[c]):
+                    v_num = pd.to_numeric(str(row[c]).strip().replace(",", "."), errors="coerce")
+                    if pd.notna(v_num) and float(v_num) >= 0:
+                        raw_z.append(float(v_num))
+
+        if not raw_z and df_mtz is not None and idx < len(df_mtz):
+            z_nums = pd.to_numeric(df_mtz.iloc[idx, 1:12], errors="coerce")
+            raw_z = [float(x) for x in z_nums if pd.notna(x) and float(x) >= 0]
+
+        z_sp = adapt_zone_setpoints(raw_z, n_zones)
+        rid_num = int(raw_code) if raw_code.isdigit() else (idx + 1)
+        key = f"{pcode} - {rname}"
+
+        parsed_db[key] = {
+            "recipe_id": rid_num,
+            "product_no": pcode,
+            "name": rname,
+            "container_type": ctype,
+            "volume_ml": vol_ml,
+            "setpoint_pu": target_pu,
+            "capacity_bph": cap_bph,
+            "diameter_m": 0.0874 if vol_ml >= 900 else (0.0737 if vol_ml >= 700 else 0.066),
+            "heat_capacity_jk": 4781.46 if vol_ml >= 900 else (3002.76 if vol_ml >= 700 else 1733.0),
+            "avg_heat_up_coeff": 0.0020 if "bot" in ctype.lower() and vol_ml >= 900 else (0.0041 if "bot" in ctype.lower() else 0.0065),
+            "avg_heat_down_coeff": 0.0018 if "bot" in ctype.lower() and vol_ml >= 900 else (0.0038 if "bot" in ctype.lower() else 0.0064),
+            "infeed_temp_c": 4.5,
+            "discharge_temp_c": 29.5,
+            "min_temp_pu_pickup_c": 55.0,
+            "past_par_x": 60.0,
+            "past_par_z": 6.946803,
+            "zone_setpoints_c": z_sp,
+            "source_label": origen_label,
+        }
+    return parsed_db
+
+
+def _leer_csv_flexible(fuente_csv) -> pd.DataFrame:
+    """Lee un archivo .csv (ruta o UploadedFile) detectando separador (, o ;) y codificación."""
+    for enc in ("utf-8-sig", "utf-8", "latin-1"):
+        try:
+            if hasattr(fuente_csv, "seek"):
+                fuente_csv.seek(0)
+            df_try = pd.read_csv(fuente_csv, sep=None, engine="python", encoding=enc)
+            if df_try is not None and not df_try.empty:
+                return df_try
+        except Exception:
+            continue
+    if hasattr(fuente_csv, "seek"):
+        fuente_csv.seek(0)
+    return pd.read_csv(fuente_csv, sep=";")
+
+
+def cargar_recetas_maestra_desde_fuente(
+    ruta_str: str,
+    fallback_db: dict,
+    n_zones: int = 11,
+    uploaded_csv=None,
+) -> tuple[dict, str]:
+    """Carga recetas desde un CSV subido, ruta .csv/.xlsx en disco o carpeta .txt."""
+    from pathlib import Path
+
+    if uploaded_csv is not None:
+        try:
+            df_csv = _leer_csv_flexible(uploaded_csv)
+            csv_db = _parse_recetas_dataframe(df_csv, f"CSV subido ({getattr(uploaded_csv, 'name', 'recetas.csv')})", n_zones=n_zones)
+            if csv_db:
+                return csv_db, f"Cargadas {len(csv_db)} recetas desde {getattr(uploaded_csv, 'name', 'CSV')}"
+            return dict(fallback_db), "El archivo CSV subido no contenía recetas válidas."
+        except Exception as exc:
+            return dict(fallback_db), f"Error leyendo CSV subido: {exc}"
+
+    candidatos = []
+    if ruta_str and str(ruta_str).strip():
+        candidatos.append(Path(str(ruta_str).strip()))
+    else:
+        for default_name in (
+            "recetas_actualizadas.csv",
+            "krones_recetas_pasteurizador_normalizado.csv",
+            "krones_recetas_pasteurizador_normalizado.xlsx",
+            "data_krones",
+        ):
+            if Path(default_name).exists():
+                candidatos.append(Path(default_name))
+
+    for p in candidatos:
+        if not p.exists():
+            continue
+        if p.is_file() and p.suffix.lower() == ".csv":
+            try:
+                df_csv = _leer_csv_flexible(p)
+                csv_db = _parse_recetas_dataframe(df_csv, p.name, n_zones=n_zones)
+                if csv_db:
+                    return csv_db, f"Cargadas {len(csv_db)} recetas desde {p.name}"
+            except Exception as exc:
+                return dict(fallback_db), f"Error leyendo {p.name}: {exc}"
+
+        elif p.is_file() and p.suffix.lower() in (".xlsx", ".xls"):
+            try:
+                xls = pd.ExcelFile(p)
+                hoja_objetivo = None
+                for sname in xls.sheet_names:
+                    low = sname.strip().lower().replace(" ", "_")
+                    if "receta" in low or "maestra" in low or "product" in low:
+                        hoja_objetivo = sname
+                        break
+                if hoja_objetivo is None and xls.sheet_names:
+                    hoja_objetivo = xls.sheet_names[0]
+
+                df_m = pd.read_excel(xls, sheet_name=hoja_objetivo)
+                df_mtz = None
+                for sname in xls.sheet_names:
+                    if "maxtemp" in sname.lower() or "zone" in sname.lower():
+                        df_mtz = pd.read_excel(xls, sheet_name=sname)
+                        break
+
+                excel_db = _parse_recetas_dataframe(df_m, f"{p.name} ({hoja_objetivo})", n_zones=n_zones, df_mtz=df_mtz)
+                if excel_db:
+                    return excel_db, f"Cargadas {len(excel_db)} recetas desde {p.name} (hoja: {hoja_objetivo})"
+            except Exception as exc:
+                return dict(fallback_db), f"Error leyendo {p.name}: {exc}"
+
+        elif p.is_dir():
+            comp_db = cargar_fuente_krones_complemento(str(p), fallback_db, n_zones=n_zones)
+            if comp_db:
+                return comp_db, f"Cargadas {len(comp_db)} recetas desde carpeta {p.name}"
+
+    return dict(fallback_db), "Usando recetas precargadas (no se encontró fuente externa)."
 
 
 def speed_ms_to_cm_min(speed_ms: float) -> float:
@@ -1181,16 +1349,29 @@ def main():
             step=0.1,
         )
 
-        # Complemento opcional: ruta .xlsx normalizado o carpeta con .txt de Krones
+        # Fuente de recetas: .csv (subido o en repo), .xlsx normalizado o carpeta con .txt de Krones
+        csv_subido = st.file_uploader(
+            "Cargar CSV de recetas actualizadas (.csv)",
+            type=["csv"],
+            key="uploader_recetas_csv",
+        )
+        default_fuente = (
+            "recetas_actualizadas.csv"
+            if os.path.exists("recetas_actualizadas.csv")
+            else (
+                "krones_recetas_pasteurizador_normalizado.xlsx"
+                if os.path.exists("krones_recetas_pasteurizador_normalizado.xlsx")
+                else ("data_krones" if os.path.isdir("data_krones") else "")
+            )
+        )
         fuente_krones_ruta = st.text_input(
-            "Fuente Krones (.xlsx o carpeta .txt)",
-            value="krones_recetas_pasteurizador_normalizado.xlsx"
-            if os.path.exists("krones_recetas_pasteurizador_normalizado.xlsx")
-            else ("data_krones" if os.path.isdir("data_krones") else ""),
+            "Ruta local/repo (.csv, .xlsx o carpeta .txt)",
+            value=default_fuente,
         )
-        recipes_db_activa = cargar_fuente_krones_complemento(
-            fuente_krones_ruta, RECIPES_DB, n_zones=n_zones
+        recipes_db_activa, fuente_estado_msg = cargar_recetas_maestra_desde_fuente(
+            fuente_krones_ruta, RECIPES_DB, n_zones=n_zones, uploaded_csv=csv_subido
         )
+        st.caption(fuente_estado_msg)
 
         pth_status = verificar_pesos_pytorch("modelo_pasterutizador.pth")
         if pth_status:
@@ -1199,7 +1380,7 @@ def main():
         if modo == "Generador de Recetas":
             vol_base = st.selectbox(
                 "Volumen base (ml)",
-                [330, 340, 500, 710, 740, 970, 1000, 1200],
+                [330, 340, 355, 500, 710, 740, 970, 1000, 1200],
                 index=0,
             )
             material_sel = st.selectbox("Material del envase", list(MATERIAL_PROPS.keys()))
@@ -1310,6 +1491,7 @@ def main():
 
     receta_activa = {
         **base_rec,
+        "min_temp_pu_pickup_c": 55.0,
         "name": f"{base_rec['name']} | {volumen_ml}ml | {setpoint_pu:.1f} PU",
         "volume_ml": int(volumen_ml),
         "setpoint_pu": float(setpoint_pu),
