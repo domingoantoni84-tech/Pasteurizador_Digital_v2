@@ -81,6 +81,7 @@ VOLUME_DEFAULTS = {
     330: {"can": (57.8, 10.5), "bottle": (61.5, 220.0)},
     340: {"can": (58.0, 11.0), "bottle": (61.8, 230.0)},
     355: {"can": (59.2, 11.5), "bottle": (61.8, 245.0)},
+    473: {"can": (66.0, 14.0), "bottle": (68.0, 295.0)},
     500: {"can": (66.0, 14.5), "bottle": (68.5, 310.0)},
     710: {"can": (73.7, 34.0), "bottle": (78.0, 460.0)},
     740: {"can": (75.0, 35.5), "bottle": (79.5, 480.0)},
@@ -1427,7 +1428,7 @@ def main():
         if modo == "Generador de Recetas":
             vol_base = st.selectbox(
                 "Volumen base (ml)",
-                [330, 340, 355, 500, 710, 740, 970, 1000, 1200],
+                [330, 340, 355, 473, 500, 710, 740, 970, 1000, 1200],
                 index=0,
             )
             material_sel = st.selectbox("Material del envase", list(MATERIAL_PROPS.keys()))
