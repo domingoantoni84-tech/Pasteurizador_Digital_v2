@@ -1371,12 +1371,14 @@ def simulate_tunnel_with_stoppage_and_standby(
     standby_floor_c: float = 52.0,
     tau_chamber_min: float = 4.5,
     dt_sec: float = 5.0,
+    num_stops: int = 1,
+    run_between_min: float = 3.0,
 ):
     """
-    Simula transitorio de parada de línea con:
+    Simula transitorios de parada única o múltiples paradas sucesivas con:
     - Acumulación de UPs propias por gradiente/inercia térmica de las cámaras.
     - Estadio de Standby que enfría cámaras sobrecalentadas (< 55 °C) con constante de tiempo tau_chamber_min.
-    Evalúa el impacto en cada posición longitudinal x del túnel al momento en que ocurre la parada.
+    - Recuperación térmica y avance espacial entre paradas consecutivas (efecto trinquete e histéresis).
     """
     safe_speed = max(float(speed_ms), 1e-5)
     t_pickup = float(rec.get("min_temp_pu_pickup_c", 55.0))
@@ -1385,17 +1387,25 @@ def simulate_tunnel_with_stoppage_and_standby(
     k_up = float(rec["avg_heat_up_coeff"])
     k_down = float(rec["avg_heat_down_coeff"])
 
-    # 1. Perfil nominal continuo previo a la parada
     df_nom, _, _, _ = simulate_tunnel(zone_temps, zone_lengths_m, safe_speed, rec, dx_m=0.25)
     if df_nom.empty:
-        return pd.DataFrame(), {"pu_max_stop": 0.0, "pu_mean_stop": 0.0, "overpasteurized_pct": 0.0, "max_t_stop": 0.0}
+        return pd.DataFrame(), {
+            "pu_max_stop": 0.0,
+            "pu_mean_stop": 0.0,
+            "overpasteurized_pct": 0.0,
+            "underpasteurized_pct": 0.0,
+            "max_t_stop": 0.0,
+            "standby_targets": np.asarray(zone_temps, dtype=float),
+        }
 
     zone_edges = np.cumsum(zone_lengths_m)
-    total_stop_sec = max(float(stop_duration_min) * 60.0, 0.0)
-    n_steps_stop = max(1, int(round(total_stop_sec / dt_sec))) if total_stop_sec > 0 else 0
+    total_len = float(zone_edges[-1])
+    n_stops_clean = max(1, int(num_stops))
+    per_stop_sec = max(float(stop_duration_min) * 60.0, 0.0) / n_stops_clean
+    n_steps_per_stop = max(1, int(round(per_stop_sec / dt_sec))) if per_stop_sec > 0 else 0
     tau_sec = max(float(tau_chamber_min) * 60.0, 15.0)
+    run_between_sec = max(float(run_between_min) * 60.0, 0.0)
 
-    # Setpoint objetivo en estadio Standby: baja cámaras >= 55°C por debajo de 55°C (p.ej. standby_floor_c)
     standby_targets = np.array(
         [
             min(float(sp) - float(standby_drop_c), float(standby_floor_c))
@@ -1412,40 +1422,66 @@ def simulate_tunnel_with_stoppage_and_standby(
     t_end_stop = []
 
     for _, row in df_nom.iterrows():
-        x_pos = float(row["Distancia (m)"])
+        x_curr = float(row["Distancia (m)"])
         t_prod = float(row["Temperatura de la botella (°C)"])
         pu_acc = float(row["UPs Acumuladas"])
         pu_before = pu_acc
         t_max_local = t_prod
 
-        z_idx = int(np.searchsorted(zone_edges, x_pos, side="right"))
-        z_idx = min(max(z_idx, 0), len(zone_temps) - 1)
-        t_ch_curr = float(zone_temps[z_idx])
-        t_ch_target = float(standby_targets[z_idx])
+        # Estado térmico dinámico de todas las cámaras (histéresis Standby <-> recuperación)
+        ch_temps_dyn = np.asarray(zone_temps, dtype=float).copy()
 
-        # Fase A: Parada con enfriamiento gradual de cámara (inercia térmica + acción Standby < 55°C)
-        for _ in range(n_steps_stop):
-            t_ch_curr = t_ch_curr + (t_ch_target - t_ch_curr) * (1.0 - np.exp(-dt_sec / tau_sec))
-            k = k_up if t_ch_curr >= t_prod else k_down
-            t_prod = t_prod + (t_ch_curr - t_prod) * (1.0 - np.exp(-k * dt_sec))
-            if t_prod >= t_pickup:
-                pu_acc += (dt_sec / 60.0) * (10.0 ** ((t_prod - par_x) / par_z))
-            if t_prod > t_max_local:
-                t_max_local = t_prod
+        for stop_k in range(n_stops_clean):
+            if x_curr >= total_len:
+                break
 
-        # Fase B: Reanudación de marcha desde x_pos hasta la salida del túnel (recuperando setpoints)
-        rem_dist = float(zone_edges[-1]) - x_pos
+            # Fase A: Parada k en la posición x_curr con enfriamiento gradual de cámaras hacia Standby (< 55°C)
+            for _ in range(n_steps_per_stop):
+                ch_temps_dyn = ch_temps_dyn + (standby_targets - ch_temps_dyn) * (1.0 - np.exp(-dt_sec / tau_sec))
+                z_idx = min(int(np.searchsorted(zone_edges, x_curr, side="right")), len(zone_temps) - 1)
+                t_ch_local = float(ch_temps_dyn[z_idx])
+                k = k_up if t_ch_local >= t_prod else k_down
+                t_prod = t_prod + (t_ch_local - t_prod) * (1.0 - np.exp(-k * dt_sec))
+                if t_prod >= t_pickup:
+                    pu_acc += (dt_sec / 60.0) * (10.0 ** ((t_prod - par_x) / par_z))
+                if t_prod > t_max_local:
+                    t_max_local = t_prod
+
+            # Fase B: Marcha intermedia entre parada k y parada k+1 (avance espacial + recuperación parcial de cámaras)
+            if stop_k < n_stops_clean - 1 and run_between_sec > 0.0 and x_curr < total_len:
+                dist_run = min(safe_speed * run_between_sec, total_len - x_curr)
+                if dist_run > 0.02:
+                    run_steps = max(1, int(round(dist_run / 0.25)))
+                    dx_step = dist_run / run_steps
+                    dt_step = dx_step / safe_speed
+                    for _ in range(run_steps):
+                        x_curr += dx_step
+                        # Recuperación térmica de cámaras hacia setpoint nominal
+                        ch_temps_dyn = ch_temps_dyn + (zone_temps - ch_temps_dyn) * (
+                            1.0 - np.exp(-dt_step / (tau_sec * 1.15))
+                        )
+                        rz_idx = min(int(np.searchsorted(zone_edges, x_curr, side="right")), len(zone_temps) - 1)
+                        t_ch_local = float(ch_temps_dyn[rz_idx])
+                        k = k_up if t_ch_local >= t_prod else k_down
+                        t_prod = t_prod + (t_ch_local - t_prod) * (1.0 - np.exp(-k * dt_step))
+                        if t_prod >= t_pickup:
+                            pu_acc += (dt_step / 60.0) * (10.0 ** ((t_prod - par_x) / par_z))
+                        if t_prod > t_max_local:
+                            t_max_local = t_prod
+
+        # Fase C: Reanudación final hasta la descarga del túnel
+        rem_dist = total_len - x_curr
         if rem_dist > 0.05:
             rem_steps = max(1, int(round(rem_dist / 0.25)))
             dx_rem = rem_dist / rem_steps
             dt_rem = dx_rem / safe_speed
-            x_run = x_pos
             for _ in range(rem_steps):
-                x_run += dx_rem
-                rz_idx = min(int(np.searchsorted(zone_edges, x_run, side="right")), len(zone_temps) - 1)
-                t_sp_run = float(zone_temps[rz_idx])
-                # Si la cámara aún venía saliendo del standby, promedia recuperación térmica
-                t_ch_eff = 0.5 * (t_sp_run + standby_targets[rz_idx]) if n_steps_stop > 0 else t_sp_run
+                x_curr += dx_rem
+                ch_temps_dyn = ch_temps_dyn + (zone_temps - ch_temps_dyn) * (
+                    1.0 - np.exp(-dt_rem / (tau_sec * 1.15))
+                )
+                rz_idx = min(int(np.searchsorted(zone_edges, x_curr, side="right")), len(zone_temps) - 1)
+                t_ch_eff = float(ch_temps_dyn[rz_idx])
                 k = k_up if t_ch_eff >= t_prod else k_down
                 t_prod = t_prod + (t_ch_eff - t_prod) * (1.0 - np.exp(-k * dt_rem))
                 if t_prod >= t_pickup:
@@ -1495,39 +1531,60 @@ def train_and_predict_stoppage_nn(
     epochs: int = 160,
     lr: float = 0.015,
     n_samples: int = 240,
+    num_stops: int = 1,
+    run_between_min: float = 3.0,
 ):
     """
     Entrena un perceptrón multicapa (MLP) sobre la receta editada y su envolvente operativa
-    para predecir la respuesta no lineal del pasteurizador frente a paradas de línea y
-    enfriamiento de cámaras en estadio Standby (< 55 °C).
-    Usa PyTorch si está instalado en el entorno, o un MLP en NumPy con Adam como respaldo idéntico.
+    para predecir la respuesta no lineal del pasteurizador frente a 1 parada prolongada o
+    múltiples paradas sucesivas con enfriamiento de cámaras en estadio Standby (< 55 °C).
     """
     rng = np.random.default_rng(42)
     n_z = len(zone_temps)
     total_len = float(np.sum(zone_lengths_m))
+    n_stops_clean = max(1, int(num_stops))
 
-    # Generar dataset sintético calibrado alrededor de la receta activa editada
     X_rows = []
     Y_rows = []
 
-    # Incluir explícitamente el escenario exacto solicitado por el usuario
+    # Escenario exacto actual + equivalente 1 sola parada prolongada para que el modelo aprenda ambos regímenes
     scenarios = [
-        (float(stop_duration_min), float(standby_drop_c), float(standby_floor_c), float(tau_chamber_min), 1.0, 0.0)
+        (
+            float(stop_duration_min),
+            float(standby_drop_c),
+            float(standby_floor_c),
+            float(tau_chamber_min),
+            1.0,
+            0.0,
+            n_stops_clean,
+            float(run_between_min),
+        ),
+        (
+            float(stop_duration_min),
+            float(standby_drop_c),
+            float(standby_floor_c),
+            float(tau_chamber_min),
+            1.0,
+            0.0,
+            1,
+            0.0,
+        ),
     ]
-    for _ in range(max(n_samples - 1, 30)):
+    for _ in range(max(n_samples - 2, 30)):
         s_dur = float(rng.uniform(0.0, max(35.0, stop_duration_min * 1.6)))
         s_drop = float(rng.uniform(0.0, 18.0))
         s_floor = float(rng.uniform(46.0, 54.8))
         s_tau = float(rng.uniform(1.5, 10.0))
         spd_mult = float(rng.uniform(0.80, 1.15))
         t_shift = float(rng.uniform(-2.0, 2.0))
-        scenarios.append((s_dur, s_drop, s_floor, s_tau, spd_mult, t_shift))
+        s_count = int(rng.integers(1, max(6, n_stops_clean + 2)))
+        s_run = float(rng.uniform(0.5, max(8.0, run_between_min * 1.8))) if s_count > 1 else 0.0
+        scenarios.append((s_dur, s_drop, s_floor, s_tau, spd_mult, t_shift, s_count, s_run))
 
-    # Muestrear posiciones representativas a lo largo del túnel para entrenar rápido y con precisión
     x_grid = np.linspace(0.25, max(total_len - 0.25, 0.5), 24)
     zone_edges = np.cumsum(zone_lengths_m)
 
-    for s_dur, s_drop, s_floor, s_tau, spd_mult, t_shift in scenarios:
+    for s_dur, s_drop, s_floor, s_tau, spd_mult, t_shift, s_count, s_run in scenarios:
         z_cand = np.clip(zone_temps + t_shift, 15.0, 85.0)
         df_s, _ = simulate_tunnel_with_stoppage_and_standby(
             zone_temps=z_cand,
@@ -1539,6 +1596,8 @@ def train_and_predict_stoppage_nn(
             standby_floor_c=s_floor,
             tau_chamber_min=s_tau,
             dt_sec=10.0,
+            num_stops=s_count,
+            run_between_min=s_run,
         )
         if df_s.empty:
             continue
@@ -1561,6 +1620,8 @@ def train_and_predict_stoppage_nn(
                 float(rec["avg_heat_up_coeff"]) * 100.0,
                 float(rec["avg_heat_down_coeff"]) * 100.0,
                 float(rec["setpoint_pu"]) / 50.0,
+                float(s_count) / 6.0,
+                float(s_run) / 10.0,
             ]
             targ = [
                 float(r["UPs Finales Totales"]) / 50.0,
@@ -1582,11 +1643,11 @@ def train_and_predict_stoppage_nn(
 
         torch.manual_seed(42)
         model = nn.Sequential(
-            nn.Linear(X.shape[1], 48),
+            nn.Linear(X.shape[1], 56),
             nn.SiLU(),
-            nn.Linear(48, 32),
+            nn.Linear(56, 36),
             nn.SiLU(),
-            nn.Linear(32, 3),
+            nn.Linear(36, 3),
         )
         optimizer = torch.optim.Adam(model.parameters(), lr=float(lr))
         criterion = nn.HuberLoss(delta=0.15)
@@ -1607,9 +1668,8 @@ def train_and_predict_stoppage_nn(
             with torch.no_grad():
                 return model(torch.from_numpy(x_in.astype(np.float32))).numpy()
     else:
-        # MLP en NumPy puro con activación tanh y optimizador Adam
         rng_w = np.random.default_rng(42)
-        d_in, h1, h2, d_out = X.shape[1], 40, 24, 3
+        d_in, h1, h2, d_out = X.shape[1], 48, 28, 3
         W1 = rng_w.normal(0, 0.18, (d_in, h1)).astype(np.float32)
         b1 = np.zeros((1, h1), dtype=np.float32)
         W2 = rng_w.normal(0, 0.18, (h1, h2)).astype(np.float32)
@@ -1657,7 +1717,7 @@ def train_and_predict_stoppage_nn(
             a2_p = np.tanh(a1_p @ W2 + b2)
             return a2_p @ W3 + b3
 
-    # Evaluar perfil fino continuo con la red neuronal entrenada para la receta editada actual
+    # 1) Escenario multi-parada configurado por el usuario
     df_phys, phys_summary = simulate_tunnel_with_stoppage_and_standby(
         zone_temps=zone_temps,
         zone_lengths_m=zone_lengths_m,
@@ -1668,35 +1728,61 @@ def train_and_predict_stoppage_nn(
         standby_floor_c=standby_floor_c,
         tau_chamber_min=tau_chamber_min,
         dt_sec=5.0,
+        num_stops=n_stops_clean,
+        run_between_min=run_between_min,
     )
 
-    x_eval = []
+    # 2) Escenario de contraste: 1 sola parada prolongada de igual tiempo total detenido
+    df_single, single_summary = simulate_tunnel_with_stoppage_and_standby(
+        zone_temps=zone_temps,
+        zone_lengths_m=zone_lengths_m,
+        speed_ms=speed_ms,
+        rec=rec,
+        stop_duration_min=stop_duration_min,
+        standby_drop_c=standby_drop_c,
+        standby_floor_c=standby_floor_c,
+        tau_chamber_min=tau_chamber_min,
+        dt_sec=5.0,
+        num_stops=1,
+        run_between_min=0.0,
+    )
+
+    x_eval_multi = []
+    x_eval_single = []
     for _, r in df_phys.iterrows():
         x_q = float(r["Distancia de Parada (m)"])
         z_idx = min(int(np.searchsorted(zone_edges, x_q, side="right")), n_z - 1)
         t_cam_init = float(zone_temps[z_idx])
         grad_termico = max(0.0, t_cam_init - float(r["Temp. Botella al Parar (°C)"]))
-        x_eval.append(
-            [
-                x_q / max(total_len, 1.0),
-                t_cam_init / 80.0,
-                float(r["Temp. Botella al Parar (°C)"]) / 80.0,
-                grad_termico / 40.0,
-                float(stop_duration_min) / 40.0,
-                float(standby_drop_c) / 20.0,
-                float(standby_floor_c) / 60.0,
-                float(tau_chamber_min) / 12.0,
-                float(speed_ms) / 0.15,
-                float(rec["avg_heat_up_coeff"]) * 100.0,
-                float(rec["avg_heat_down_coeff"]) * 100.0,
-                float(rec["setpoint_pu"]) / 50.0,
-            ]
-        )
+        base_f = [
+            x_q / max(total_len, 1.0),
+            t_cam_init / 80.0,
+            float(r["Temp. Botella al Parar (°C)"]) / 80.0,
+            grad_termico / 40.0,
+            float(stop_duration_min) / 40.0,
+            float(standby_drop_c) / 20.0,
+            float(standby_floor_c) / 60.0,
+            float(tau_chamber_min) / 12.0,
+            float(speed_ms) / 0.15,
+            float(rec["avg_heat_up_coeff"]) * 100.0,
+            float(rec["avg_heat_down_coeff"]) * 100.0,
+            float(rec["setpoint_pu"]) / 50.0,
+        ]
+        x_eval_multi.append(base_f + [float(n_stops_clean) / 6.0, float(run_between_min) / 10.0])
+        x_eval_single.append(base_f + [1.0 / 6.0, 0.0])
 
-    preds = predict_fn(np.asarray(x_eval, dtype=np.float32))
-    df_phys["UPs Predichas Red Neuronal"] = np.round(np.maximum(preds[:, 0] * 50.0, 0.0), 2)
-    df_phys["Delta UPs Red Neuronal"] = np.round(np.maximum(preds[:, 1] * 30.0, 0.0), 2)
-    df_phys["Temp. Pico NN (°C)"] = np.round(preds[:, 2] * 80.0, 2)
+    preds_m = predict_fn(np.asarray(x_eval_multi, dtype=np.float32))
+    preds_s = predict_fn(np.asarray(x_eval_single, dtype=np.float32))
+
+    df_phys["UPs Predichas Red Neuronal"] = np.round(np.maximum(preds_m[:, 0] * 50.0, 0.0), 2)
+    df_phys["Delta UPs Red Neuronal"] = np.round(np.maximum(preds_m[:, 1] * 30.0, 0.0), 2)
+    df_phys["Temp. Pico NN (°C)"] = np.round(preds_m[:, 2] * 80.0, 2)
+    df_phys["UPs NN (1 Parada Prolongada)"] = np.round(np.maximum(preds_s[:, 0] * 50.0, 0.0), 2)
+    df_phys["UPs Física (1 Parada Prolongada)"] = df_single["UPs Finales Totales"].values
+
+    phys_summary["single_stop_pu_max"] = float(single_summary["pu_max_stop"])
+    phys_summary["single_stop_overpasteurized_pct"] = float(single_summary["overpasteurized_pct"])
+    phys_summary["single_stop_underpasteurized_pct"] = float(single_summary["underpasteurized_pct"])
 
     return df_phys, phys_summary, loss_history, backend_used
 
@@ -1707,6 +1793,8 @@ def build_stoppage_nn_chart(
     recipe_name: str,
     stop_duration_min: float,
     standby_floor_c: float,
+    num_stops: int = 1,
+    run_between_min: float = 3.0,
 ):
     fig = go.Figure()
     fig.add_trace(
@@ -1714,17 +1802,31 @@ def build_stoppage_nn_chart(
             x=df_stop["Distancia de Parada (m)"],
             y=df_stop["UPs Previas a Parada"],
             mode="lines",
-            name="UPs Acumuladas al Momento de Parar",
+            name="UPs Acumuladas al Iniciar 1ª Parada",
             line=dict(color="#60a5fa", width=2.0, dash="dot"),
         )
     )
+    if int(num_stops) > 1 and "UPs NN (1 Parada Prolongada)" in df_stop.columns:
+        fig.add_trace(
+            go.Scatter(
+                x=df_stop["Distancia de Parada (m)"],
+                y=df_stop["UPs NN (1 Parada Prolongada)"],
+                mode="lines",
+                name=f"Ref. NN: 1 Parada Única ({stop_duration_min:.1f} min)",
+                line=dict(color="#a78bfa", width=2.2, dash="dashdot"),
+            )
+        )
     fig.add_trace(
         go.Scatter(
             x=df_stop["Distancia de Parada (m)"],
             y=df_stop["UPs Finales Totales"],
             mode="lines",
-            name="UPs Finales (Física + Standby < 55°C)",
-            line=dict(color="#f59e0b", width=2.6),
+            name=(
+                f"Física ({num_stops} paradas × {stop_duration_min / max(1, num_stops):.1f}m + Standby)"
+                if int(num_stops) > 1
+                else "UPs Finales (Física + Standby < 55°C)"
+            ),
+            line=dict(color="#f59e0b", width=2.5),
         )
     )
     fig.add_trace(
@@ -1732,8 +1834,12 @@ def build_stoppage_nn_chart(
             x=df_stop["Distancia de Parada (m)"],
             y=df_stop["UPs Predichas Red Neuronal"],
             mode="lines",
-            name="UPs Predichas por Red Neuronal",
-            line=dict(color="#10b981", width=3.0),
+            name=(
+                f"Red Neuronal ({num_stops} paradas, Δt marcha {run_between_min:.1f}m)"
+                if int(num_stops) > 1
+                else "UPs Predichas por Red Neuronal"
+            ),
+            line=dict(color="#10b981", width=3.1),
         )
     )
     fig.add_trace(
@@ -1760,20 +1866,25 @@ def build_stoppage_nn_chart(
         annotation_text=f"Límite Sobre-pasteurización (+15%): {target_pu * 1.15:.1f} UP",
         annotation_position="bottom right",
     )
+    modo_titulo = (
+        f"{num_stops} Paradas ({stop_duration_min / max(1, num_stops):.1f} min c/u, {run_between_min:.1f} min marcha)"
+        if int(num_stops) > 1
+        else f"1 Parada Prolongada ({stop_duration_min:.1f} min)"
+    )
     fig.update_layout(
         title=dict(
             text=(
-                f"Predicción NN ante Parada ({stop_duration_min:.1f} min) y Standby "
+                f"Predicción NN: {modo_titulo} y Standby "
                 f"(Cámaras < {standby_floor_c:.1f} °C) — {recipe_name}"
             ),
             x=0.0,
         ),
-        height=440,
+        height=450,
         hovermode="x unified",
         paper_bgcolor="#111317",
         plot_bgcolor="#111317",
         font=dict(color="#f9fafb"),
-        xaxis=dict(title="Posición del Envase en el Túnel al Ocurrir la Parada (m)", gridcolor="#262b34"),
+        xaxis=dict(title="Posición Inicial del Envase en el Túnel (m)", gridcolor="#262b34"),
         yaxis=dict(title="Unidades de Pasteurización (UP)", gridcolor="#262b34"),
         yaxis2=dict(
             title=dict(text="Temperatura Pico (°C)", font=dict(color="#ef4444")),
@@ -1790,7 +1901,7 @@ def build_stoppage_nn_chart(
             x=0.0,
             bgcolor="rgba(24, 27, 32, 0.92)",
         ),
-        margin=dict(l=55, r=60, t=105, b=50),
+        margin=dict(l=55, r=60, t=110, b=50),
     )
     return fig
 
@@ -1897,13 +2008,30 @@ def main():
                 "la acumulación extra de UPs por gradiente térmico en parada y "
                 "el enfriamiento de cámaras en estadio Standby (< 55 °C)."
             )
+            nn_num_stops = st.slider(
+                "Cantidad de paradas sucesivas",
+                min_value=1,
+                max_value=6,
+                value=3,
+                step=1,
+                key="nn_num_stops",
+            )
             nn_stop_min = st.slider(
-                "Duración de parada de línea (min)",
+                "Tiempo total detenido acumulado (min)",
                 min_value=1.0,
                 max_value=45.0,
                 value=12.0,
                 step=0.5,
                 key="nn_stop_duration_min",
+            )
+            nn_run_between = st.slider(
+                "Tiempo de marcha entre paradas (min)",
+                min_value=0.5,
+                max_value=12.0,
+                value=2.5,
+                step=0.5,
+                disabled=(nn_num_stops == 1),
+                key="nn_run_between_min",
             )
             nn_standby_floor = st.slider(
                 "Techo Standby en cámaras ≥ 55 °C (°C)",
@@ -2239,6 +2367,8 @@ def main():
                     standby_floor_c=nn_standby_floor,
                     tau_chamber_min=nn_tau_min,
                     epochs=nn_epochs,
+                    num_stops=nn_num_stops,
+                    run_between_min=nn_run_between,
                 )
                 st.session_state["nn_stoppage_result"] = {
                     "df": df_nn_stop,
@@ -2248,6 +2378,8 @@ def main():
                     "recipe_name": receta_activa["name"],
                     "target_pu": float(receta_activa["setpoint_pu"]),
                     "stop_min": float(nn_stop_min),
+                    "num_stops": int(nn_num_stops),
+                    "run_between": float(nn_run_between),
                     "standby_floor": float(nn_standby_floor),
                     "standby_drop": float(nn_standby_drop),
                     "tau_min": float(nn_tau_min),
@@ -2271,6 +2403,8 @@ def main():
                         standby_floor_c=nn_standby_floor,
                         tau_chamber_min=nn_tau_min,
                         epochs=nn_epochs,
+                        num_stops=nn_num_stops,
+                        run_between_min=nn_run_between,
                     )
                     st.session_state["nn_stoppage_result"] = {
                         "df": df_nn_stop,
@@ -2280,6 +2414,8 @@ def main():
                         "recipe_name": receta_activa["name"],
                         "target_pu": float(receta_activa["setpoint_pu"]),
                         "stop_min": float(nn_stop_min),
+                        "num_stops": int(nn_num_stops),
+                        "run_between": float(nn_run_between),
                         "standby_floor": float(nn_standby_floor),
                         "standby_drop": float(nn_standby_drop),
                         "tau_min": float(nn_tau_min),
@@ -2334,12 +2470,21 @@ def main():
             with st.expander("Ver Consignas de Temperatura por Cámara en Estadio Standby (< 55 °C)", expanded=False):
                 st.dataframe(df_standby_tbl, use_container_width=True, hide_index=True)
 
+            n_st_res = int(res_nn.get("num_stops", 1))
+            run_bt_res = float(res_nn.get("run_between", 0.0))
+            if n_st_res > 1:
+                st.caption(
+                    f"Secuencia evaluada: **{n_st_res} paradas** de **{res_nn['stop_min'] / n_st_res:.1f} min c/u** "
+                    f"con **{run_bt_res:.1f} min** de marcha intermedia vs. referencia de **1 parada única** de {res_nn['stop_min']:.1f} min."
+                )
             fig_nn = build_stoppage_nn_chart(
                 df_stop=df_nn_stop,
                 target_pu=res_nn["target_pu"],
                 recipe_name=res_nn["recipe_name"],
                 stop_duration_min=res_nn["stop_min"],
                 standby_floor_c=res_nn["standby_floor"],
+                num_stops=n_st_res,
+                run_between_min=run_bt_res,
             )
             st.plotly_chart(fig_nn, use_container_width=True)
 
