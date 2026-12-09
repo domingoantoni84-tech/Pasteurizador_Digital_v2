@@ -1776,12 +1776,11 @@ def build_stoppage_nn_chart(
         xaxis=dict(title="Posición del Envase en el Túnel al Ocurrir la Parada (m)", gridcolor="#262b34"),
         yaxis=dict(title="Unidades de Pasteurización (UP)", gridcolor="#262b34"),
         yaxis2=dict(
-            title="Temperatura Pico (°C)",
+            title=dict(text="Temperatura Pico (°C)", font=dict(color="#ef4444")),
             overlaying="y",
             side="right",
             showgrid=False,
             tickfont=dict(color="#ef4444"),
-            titlefont=dict(color="#ef4444"),
         ),
         legend=dict(
             orientation="h",
