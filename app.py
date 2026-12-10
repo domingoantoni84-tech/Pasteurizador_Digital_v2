@@ -2538,6 +2538,94 @@ def build_stoppage_nn_chart(
     return fig
 
 
+
+CUSTOM_RECIPES_CSV = "recetas_guardadas_nn.csv"
+
+
+def cargar_recetas_guardadas_usuario(n_zones: int = 11) -> dict:
+    from pathlib import Path
+
+    p = Path(CUSTOM_RECIPES_CSV)
+    if not p.exists():
+        return {}
+    try:
+        df_u = _leer_csv_flexible(p)
+        return _parse_recetas_dataframe(df_u, "Guardada desde Simulador / NN", n_zones=n_zones)
+    except Exception:
+        return {}
+
+
+def guardar_receta_editada_nn(
+    nombre_receta: str,
+    codigo_receta: str,
+    receta_activa: dict,
+    zone_temps_arr: np.ndarray,
+    decks: int,
+    nn_res: dict | None = None,
+) -> tuple[bool, str, dict]:
+    from pathlib import Path
+
+    limpio_nombre = str(nombre_receta or "").strip()
+    if not limpio_nombre:
+        return False, "Ingresa un nombre para grabar la nueva receta.", {}
+
+    limpio_cod = str(codigo_receta or "").strip()
+    if not limpio_cod:
+        limpio_cod = f"NN-{int(receta_activa.get('volume_ml', 500))}"
+
+    key_rec = f"{limpio_cod} - {limpio_nombre}"
+    cap_per_deck = int(max(1, round(float(receta_activa["capacity_bph"]) / max(1, int(decks)))))
+    z_sp = [round(float(v), 1) for v in np.asarray(zone_temps_arr, dtype=float)]
+
+    new_entry = {
+        **dict(receta_activa),
+        "recipe_id": limpio_cod,
+        "product_no": limpio_cod,
+        "name": limpio_nombre,
+        "capacity_bph": cap_per_deck,
+        "zone_setpoints_c": z_sp,
+        "source_label": "Guardada desde Simulador / NN",
+    }
+    if nn_res:
+        new_entry["nn_tested_stops"] = int(nn_res.get("num_stops", 1))
+        new_entry["nn_tested_stop_min"] = float(nn_res.get("stop_min", 0.0))
+        new_entry["nn_tested_standby_c"] = float(nn_res.get("standby_floor", 52.0))
+
+    row_dict = {
+        "Product_Code": limpio_cod,
+        "Recipe_Name": limpio_nombre,
+        "Volume_ml": int(receta_activa.get("volume_ml", 500)),
+        "Target_PU": float(receta_activa.get("setpoint_pu", 12.0)),
+        "Nominal_Speed_BPH": cap_per_deck,
+        "Container_Type": "Can" if float(receta_activa.get("avg_heat_up_coeff", 0.005)) >= 0.005 else "Bottle",
+        "Heat_Capacity_JK": float(receta_activa.get("heat_capacity_jk", 2000.0)),
+        "Heat_Up_Coeff": float(receta_activa.get("avg_heat_up_coeff", 0.006)),
+        "Heat_Down_Coeff": float(receta_activa.get("avg_heat_down_coeff", 0.006)),
+        "Infeed_Temp_C": float(receta_activa.get("infeed_temp_c", 4.5)),
+        "Discharge_Temp_C": float(receta_activa.get("discharge_temp_c", 29.5)),
+    }
+    for idx_z, val_z in enumerate(z_sp, start=1):
+        row_dict[f"Zone_{idx_z}_Temp_C"] = val_z
+
+    p = Path(CUSTOM_RECIPES_CSV)
+    df_new = pd.DataFrame([row_dict])
+    try:
+        if p.exists():
+            df_old = _leer_csv_flexible(p)
+            code_col = next((c for c in df_old.columns if str(c).strip().lower() in ("product_code", "codigo", "código")), None)
+            if code_col is not None:
+                df_old = df_old[df_old[code_col].astype(str).str.strip() != limpio_cod]
+            df_out = pd.concat([df_old, df_new], ignore_index=True)
+        else:
+            df_out = df_new
+        df_out.to_csv(p, index=False, encoding="utf-8-sig")
+        msg = f"Receta '{key_rec}' grabada en {CUSTOM_RECIPES_CSV} y disponible en Banco de Recetas."
+    except Exception as exc:
+        msg = f"Receta '{key_rec}' agregada en sesión actual (no se pudo escribir CSV en disco: {exc})."
+
+    return True, msg, {key_rec: new_entry}
+
+
 def main():
     st.title("Simulador Predictivo - Pasteurizador de Cerveza")
     st.caption(
@@ -2547,12 +2635,14 @@ def main():
 
     if "opt_map" not in st.session_state:
         st.session_state.opt_map = {}
+    if "custom_recipes_db" not in st.session_state:
+        st.session_state.custom_recipes_db = cargar_recetas_guardadas_usuario(n_zones=n_zones)
 
     with st.sidebar:
         st.header("Configuración de Túnel y Receta")
         modo = st.radio(
             "Modo de receta",
-            ["Generador de Recetas", "Receta de Base de Datos (tabProduct)"],
+            ["Generador de Recetas", "Banco de Recetas"],
         )
         arquitectura = st.selectbox(
             "Arquitectura del Túnel",
@@ -2604,6 +2694,8 @@ def main():
         recipes_db_activa, fuente_estado_msg = cargar_recetas_maestra_desde_fuente(
             fuente_krones_ruta, RECIPES_DB, n_zones=n_zones, uploaded_csv=csv_subido
         )
+        if st.session_state.custom_recipes_db:
+            recipes_db_activa = {**recipes_db_activa, **st.session_state.custom_recipes_db}
         st.caption(fuente_estado_msg)
 
         pth_status = verificar_pesos_pytorch("modelo_pasterutizador.pth")
@@ -2830,7 +2922,7 @@ def main():
         if receta_activa.get("ctrl_modes")
         else None,
     )
-    if modo == "Receta de Base de Datos (tabProduct)":
+    if modo == "Banco de Recetas":
         modes_txt = f" | Modos: {' + '.join(ctrl_modes)}" if ctrl_modes else ""
         st.info(
             f"Propuesta automática de cámaras desde MaxSetpointTemperatureZone y CTRL_Strategy "
@@ -2890,7 +2982,7 @@ def main():
     max_dist = float(df_prof["Distancia (m)"].max()) if not df_prof.empty else float(total_len)
     default_cursor = round(min(max_dist, max(0.0, total_len * 0.65)), 2)
 
-    with st.expander("📋 Especificaciones de Diseño Krones (Project 7025508 / P1608241) y Geometría Activa", expanded=False):
+    with st.expander("📋 Especificaciones de Diseño Pasteurizador Físico ", expanded=False):
         st.caption(
             f"Referencia teórica Krones: 20.9 m × 4.146 m (173.3 m², 2 pisos) | "
             f"Vapor diseño: {KRONES_DESIGN_SPEC['steam_design_kgh']:.0f} kg/h (Balance: {KRONES_DESIGN_SPEC['steam_balanced_kgh']:.0f} kg/h, Run-in: {KRONES_DESIGN_SPEC['steam_run_in_kgh']:.0f} kg/h) | "
@@ -3227,6 +3319,47 @@ def main():
                 mime="text/csv",
                 key="dl_nn_stoppage_csv",
             )
+
+            st.markdown("#### Grabar Receta Editada y Probada con Red Neuronal")
+            g_col1, g_col2, g_col3 = st.columns([1.2, 2.6, 1.4])
+            sugerido_nombre = f"{receta_activa.get('volume_ml', 500)}ml - {receta_activa['setpoint_pu']:.1f}PU (NN {res_nn['stop_min']:.0f}m)"
+            with g_col1:
+                nuevo_cod_rec = st.text_input(
+                    "Código nueva receta",
+                    value=f"NN-{receta_activa.get('product_no', '001')}",
+                    key="input_nuevo_cod_receta_nn",
+                )
+            with g_col2:
+                nuevo_nom_rec = st.text_input(
+                    "Nombre de nueva receta",
+                    value=sugerido_nombre,
+                    key="input_nuevo_nom_receta_nn",
+                )
+            with g_col3:
+                st.write("")
+                st.write("")
+                grabar_nn_clicked = st.button(
+                    "Grabar Receta al Banco",
+                    use_container_width=True,
+                    key="btn_grabar_receta_nn",
+                )
+            if grabar_nn_clicked:
+                ok_g, msg_g, added_dict = guardar_receta_editada_nn(
+                    nombre_receta=nuevo_nom_rec,
+                    codigo_receta=nuevo_cod_rec,
+                    receta_activa=receta_activa,
+                    zone_temps_arr=zone_temps_arr,
+                    decks=decks,
+                    nn_res=res_nn,
+                )
+                if ok_g:
+                    st.session_state.custom_recipes_db = {
+                        **st.session_state.get("custom_recipes_db", {}),
+                        **added_dict,
+                    }
+                    st.success(msg_g)
+                else:
+                    st.warning(msg_g)
 
 
 
