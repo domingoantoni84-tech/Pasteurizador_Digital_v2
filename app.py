@@ -95,6 +95,340 @@ MATERIAL_PROPS = {
     "Vidrio (Botella)": {"key": "bottle", "cp": 840.0, "u_up": 240.0, "u_down": 225.0},
 }
 
+KRONES_DESIGN_SPEC = {
+    "project_id": "7025508",
+    "quotation": "P1608241",
+    "treatment_area_m2": 173.3,
+    "treatment_length_m": 20.9,
+    "treatment_width_m": 4.146,
+    "decks": 2,
+    "n_zones": 11,
+    "zone_lengths_m": [1.65, 1.65, 1.65, 2.20, 2.20, 2.20, 2.20, 2.20, 1.65, 1.65, 1.65],
+    "zone_types": ["rrheat", "rrheat", "rrheat", "past", "past", "past", "past", "past", "rcool", "rcool", "rcool"],
+    "zone_connected_to": [11, 10, 9, 4, 5, 6, 7, 8, 3, 2, 1],
+    "spray_flow_m3h": [96.0, 96.0, 96.0, 128.0, 128.0, 128.0, 128.0, 128.0, 96.0, 96.0, 96.0],
+    "water_content_m3": [1.0, 1.0, 1.0, 1.2, 1.2, 1.2, 1.2, 1.2, 1.0, 1.0, 1.0],
+    "max_heating_flow_m3h": [9.5, 9.9, 13.1, 29.2, 10.3, 6.7, 5.5, 9.5, 0.0, 0.0, 0.0],
+    "max_cooling_flow_m3h": [39.4, 0.0, 1.1, 0.0, 0.0, 0.0, 0.0, 0.0, 11.2, 23.6, 43.6],
+    "ambient_temp_c": 35.0,
+    "freshwater_temp_c": 16.0,
+    "chilled_water_temp_c": 10.0,
+    "tower_water_temp_c": 22.0,
+    "tower_water_phe_temp_c": 24.0,
+    "steam_balanced_kgh": 1761.0,
+    "steam_worst_case_kgh": 2507.0,
+    "steam_design_kgh": 3136.0,
+    "steam_run_in_kgh": 4131.0,
+    "design_supply_to_past_c": 85.0,
+    "design_return_from_past_c": 55.6,
+    "cooling_return_temp_c": 42.5,
+    "cooling_flow_m3h": 41.7,
+    "buffer_volume_m3": 0.9,
+    "total_volume_m3": 13.3,
+    "belt_load_kg_m2": 94.1,
+    "package_weight_g": 365.5,
+    "heat_capacity_jk": 1492.2,
+}
+
+
+def compute_zone_physics_arrays(
+    n_zones: int,
+    total_len_m: float,
+    use_krones_geometry: bool = True,
+) -> tuple[np.ndarray, np.ndarray, list[str]]:
+    """
+    Calcula longitudes por zona (m), factores relativos de inercia térmica por cámara
+    (basados en contenido de agua 1.0 vs 1.2 m3 y caudal de aspersión 96 vs 128 m3/h)
+    y etiquetas funcionales (rrheat / past / rcool) manteniendo total compatibilidad
+    con cualquier ajuste manual de número de zonas o longitud total del túnel.
+    """
+    n_z = max(1, int(n_zones))
+    t_len = max(float(total_len_m), 1.0)
+    spec_l = np.asarray(KRONES_DESIGN_SPEC["zone_lengths_m"], dtype=float)
+    spec_w = np.asarray(KRONES_DESIGN_SPEC["water_content_m3"], dtype=float)
+    spec_s = np.asarray(KRONES_DESIGN_SPEC["spray_flow_m3h"], dtype=float)
+    spec_types = KRONES_DESIGN_SPEC["zone_types"]
+
+    if use_krones_geometry:
+        if n_z == len(spec_l):
+            raw_l = spec_l.copy()
+        else:
+            raw_l = np.interp(
+                np.linspace(0.0, 1.0, n_z),
+                np.linspace(0.0, 1.0, len(spec_l)),
+                spec_l,
+            )
+        zone_lengths = raw_l * (t_len / float(np.sum(raw_l)))
+    else:
+        zone_lengths = np.full(n_z, t_len / n_z, dtype=float)
+
+    # Interpolar contenido de agua y caudal de aspersión para escalar tau por cámara
+    w_interp = np.interp(np.linspace(0.0, 1.0, n_z), np.linspace(0.0, 1.0, len(spec_w)), spec_w)
+    s_interp = np.interp(np.linspace(0.0, 1.0, n_z), np.linspace(0.0, 1.0, len(spec_s)), spec_s)
+    # Más agua aumenta tau; mayor aspersión mejora transferencia térmica (reduce ligeramente tau efectivo)
+    tau_mult = (w_interp / float(np.mean(spec_w))) / np.sqrt(s_interp / float(np.mean(spec_s)))
+
+    zone_roles = []
+    for i in range(n_z):
+        src_idx = min(int(round(i * (len(spec_types) - 1) / max(1, n_z - 1))), len(spec_types) - 1)
+        zone_roles.append(spec_types[src_idx])
+
+    return zone_lengths, tau_mult, zone_roles
+
+
+def parse_plant_csv_to_training_samples(
+    uploaded_csv,
+    zone_temps: np.ndarray,
+    zone_lengths_m: np.ndarray,
+    speed_ms_default: float,
+    rec: dict,
+    standby_drop_c: float,
+    standby_floor_c: float,
+    tau_chamber_min: float,
+) -> tuple[list[list[float]], list[list[float]], str]:
+    """
+    Procesa un .CSV de planta con temperaturas de cámaras, UP de proceso, flujo de vapor (caudal)
+    y velocidad de cintas (serie temporal o eventos resumidos) y extrae muestras reales (X, Y)
+    para entrenar o afinar la red neuronal.
+    """
+    if uploaded_csv is None:
+        return [], [], ""
+
+    try:
+        df_raw = _leer_csv_flexible(uploaded_csv)
+    except Exception as exc:
+        return [], [], f"Error leyendo CSV de proceso: {exc}"
+
+    if df_raw is None or df_raw.empty:
+        return [], [], "El CSV de proceso está vacío."
+
+    cols_low = {str(c).strip().lower(): c for c in df_raw.columns}
+
+    def find_col(patterns):
+        for p in patterns:
+            if p in cols_low:
+                return cols_low[p]
+        for k, orig in cols_low.items():
+            for p in patterns:
+                if p in k:
+                    return orig
+        return None
+
+    col_up = find_col(["up_proceso", "up", "pu", "ups", "pu_final", "up_acum", "pasteurization_units"])
+    col_vel = find_col(["velocidad_cinta", "velocidad", "vel_cinta", "speed", "cinta", "bph"])
+    col_vap = find_col(["flujo_vapor", "vapor", "steam", "caudal_vapor", "caudal"])
+    col_pos = find_col(["pos_m", "distancia", "posicion", "position"])
+    col_dur = find_col(["stop_duration_min", "duracion_parada", "tiempo_parada", "parada_min"])
+    col_nstops = find_col(["num_stops", "cantidad_paradas", "n_paradas", "paradas"])
+    col_run_bt = find_col(["run_between_min", "marcha_entre", "tiempo_marcha"])
+    col_tpk = find_col(["temp_peak", "temp_pico", "t_pico", "max_temp"])
+
+    cam_cols = [
+        orig
+        for k, orig in cols_low.items()
+        if any(tag in k for tag in ("temp_cam", "camara", "cámara", "zone_", "zona_", "t_cam", "t_z"))
+    ]
+
+    if col_up is None:
+        return [], [], "No se encontró columna de UP de proceso (ej. 'up_proceso', 'UP', 'PU') en el CSV."
+
+    total_len = float(np.sum(zone_lengths_m))
+    n_z = len(zone_temps)
+    zone_edges = np.cumsum(zone_lengths_m)
+    X_real, Y_real = [], []
+
+    # Caso A: Tabla ya resumida por evento (tiene duración de parada explícita)
+    if col_dur is not None:
+        for _, r in df_raw.iterrows():
+            up_val = pd.to_numeric(r[col_up], errors="coerce")
+            dur_val = pd.to_numeric(r[col_dur], errors="coerce")
+            if pd.isna(up_val) or pd.isna(dur_val):
+                continue
+            x_q = float(pd.to_numeric(r[col_pos], errors="coerce")) if col_pos else total_len * 0.5
+            if np.isnan(x_q):
+                x_q = total_len * 0.5
+            x_q = float(np.clip(x_q, 0.1, max(total_len - 0.1, 0.2)))
+
+            n_st = int(pd.to_numeric(r[col_nstops], errors="coerce")) if col_nstops else 1
+            n_st = max(1, n_st)
+            run_bt = float(pd.to_numeric(r[col_run_bt], errors="coerce")) if col_run_bt else (2.5 if n_st > 1 else 0.0)
+            if np.isnan(run_bt):
+                run_bt = 0.0
+
+            spd_v = float(pd.to_numeric(r[col_vel], errors="coerce")) if col_vel else speed_ms_default
+            if np.isnan(spd_v) or spd_v <= 0:
+                spd_v = speed_ms_default
+            elif spd_v > 5.0:
+                # Si viene en cm/min o BPH, normalizar aproximadamente a m/s
+                spd_v = spd_v / 6000.0 if spd_v < 2000.0 else speed_ms_default
+
+            z_idx = min(int(np.searchsorted(zone_edges, x_q, side="right")), n_z - 1)
+            t_cam = float(zone_temps[z_idx])
+            if cam_cols:
+                c_vals = [pd.to_numeric(r[c], errors="coerce") for c in cam_cols]
+                c_vals = [float(v) for v in c_vals if pd.notna(v)]
+                if c_vals:
+                    t_cam = float(c_vals[min(z_idx, len(c_vals) - 1)])
+
+            t_prod_est = min(t_cam, float(rec.get("infeed_temp_c", 4.5)) + (t_cam - float(rec.get("infeed_temp_c", 4.5))) * 0.88)
+            grad_t = max(0.0, t_cam - t_prod_est)
+            t_pk = float(pd.to_numeric(r[col_tpk], errors="coerce")) if col_tpk else max(t_cam, t_prod_est)
+            if np.isnan(t_pk):
+                t_pk = max(t_cam, t_prod_est)
+
+            feat = [
+                x_q / max(total_len, 1.0),
+                t_cam / 80.0,
+                t_prod_est / 80.0,
+                grad_t / 40.0,
+                float(dur_val) / 40.0,
+                float(standby_drop_c) / 20.0,
+                float(standby_floor_c) / 60.0,
+                float(tau_chamber_min) / 12.0,
+                float(spd_v) / 0.15,
+                float(rec["avg_heat_up_coeff"]) * 100.0,
+                float(rec["avg_heat_down_coeff"]) * 100.0,
+                float(rec["setpoint_pu"]) / 50.0,
+                float(n_st) / 6.0,
+                float(run_bt) / 10.0,
+            ]
+            delta_up = max(0.0, float(up_val) - float(rec["setpoint_pu"]) * 0.55)
+            targ = [
+                float(up_val) / 50.0,
+                delta_up / 30.0,
+                float(t_pk) / 80.0,
+            ]
+            X_real.append(feat)
+            Y_real.append(targ)
+
+        return X_real, Y_real, f"Extraídas {len(X_real)} muestras de eventos reales del CSV."
+
+    # Caso B: Serie temporal continua (velocidad de cinta, temperaturas de cámaras, vapor y UP)
+    up_ser = pd.to_numeric(df_raw[col_up], errors="coerce").ffill().bfill()
+    vel_ser = (
+        pd.to_numeric(df_raw[col_vel], errors="coerce").fillna(speed_ms_default)
+        if col_vel is not None
+        else pd.Series(np.full(len(df_raw), speed_ms_default))
+    )
+    vap_ser = (
+        pd.to_numeric(df_raw[col_vap], errors="coerce").ffill().bfill()
+        if col_vap is not None
+        else pd.Series(np.full(len(df_raw), KRONES_DESIGN_SPEC["steam_balanced_kgh"]))
+    )
+
+    # Detectar muestras en parada (velocidad cercana a 0) o caída de vapor por Standby
+    v_arr = vel_ser.to_numpy(dtype=float)
+    v_pos = v_arr[v_arr > 0]
+    v_nom = float(np.median(v_pos)) if len(v_pos) > 0 else speed_ms_default
+    is_stop = v_arr <= max(0.05 * v_nom, 1e-4)
+
+    # Detectar ráfagas de paradas y agrupar ventanas cercanas (multi-parada)
+    dt_sample_min = 0.25  # 15 s por defecto si no hay timestamp
+    col_time = find_col(["timestamp", "fecha", "hora", "time", "tiempo"])
+    if col_time is not None:
+        t_parsed = pd.to_datetime(df_raw[col_time], errors="coerce")
+        if t_parsed.notna().sum() >= 2:
+            diffs_m = t_parsed.diff().dt.total_seconds().dropna() / 60.0
+            med_dt = float(diffs_m[diffs_m > 0].median()) if (diffs_m > 0).any() else 0.25
+            dt_sample_min = float(np.clip(med_dt, 0.01, 10.0))
+
+    stop_segments = []
+    in_seg = False
+    seg_start = 0
+    for idx_s, st_flag in enumerate(is_stop):
+        if st_flag and not in_seg:
+            in_seg = True
+            seg_start = idx_s
+        elif not st_flag and in_seg:
+            in_seg = False
+            stop_segments.append((seg_start, idx_s - 1))
+    if in_seg:
+        stop_segments.append((seg_start, len(is_stop) - 1))
+
+    # Agrupar paradas separadas por menos de 12 minutos de marcha como secuencia multi-parada
+    grouped_events = []
+    for seg in stop_segments:
+        if not grouped_events:
+            grouped_events.append([seg])
+        else:
+            prev_end = grouped_events[-1][-1][1]
+            gap_min = (seg[0] - prev_end) * dt_sample_min
+            if gap_min <= 12.0:
+                grouped_events[-1].append(seg)
+            else:
+                grouped_events.append([seg])
+
+    # Si no se detectaron paradas explícitas, muestrear ventanas operativas de la serie
+    if not grouped_events:
+        step_w = max(1, len(df_raw) // 25)
+        for idx_w in range(0, len(df_raw), step_w):
+            grouped_events.append([(idx_w, min(idx_w + 1, len(df_raw) - 1))])
+
+    for grp in grouped_events:
+        s0 = grp[0][0]
+        s1 = grp[-1][1]
+        after_idx = min(s1 + max(1, int(round(3.0 / max(dt_sample_min, 0.05)))), len(df_raw) - 1)
+        tot_stop_min = sum((b - a + 1) * dt_sample_min for a, b in grp)
+        n_st = len(grp)
+        if n_st > 1:
+            gaps = [(grp[k + 1][0] - grp[k][1]) * dt_sample_min for k in range(n_st - 1)]
+            run_bt = float(np.mean(gaps))
+        else:
+            run_bt = 0.0
+
+        up_before = float(up_ser.iloc[max(0, s0 - 1)])
+        up_after = float(up_ser.iloc[after_idx])
+        if np.isnan(up_after):
+            continue
+        up_gain = max(0.0, up_after - up_before)
+
+        # Estimar temperatura media de cámaras de pasteurización en la ventana
+        t_cams_row = zone_temps.copy()
+        if cam_cols:
+            vals_c = [pd.to_numeric(df_raw.iloc[s0][c], errors="coerce") for c in cam_cols]
+            vals_c = [float(v) for v in vals_c if pd.notna(v)]
+            if vals_c:
+                t_cams_row = np.asarray(adapt_zone_setpoints(vals_c, n_z), dtype=float)
+
+        # Estimar caída Standby observada en cámaras >= 55 °C o por reducción de vapor
+        hot_mask = t_cams_row >= 55.0
+        t_cam_hot = float(np.mean(t_cams_row[hot_mask])) if np.any(hot_mask) else float(np.max(t_cams_row))
+        vap_ratio = float(vap_ser.iloc[s0 : s1 + 1].mean()) / max(float(vap_ser.max()), 1.0)
+        eff_drop = float(standby_drop_c) * (1.15 - 0.3 * np.clip(vap_ratio, 0.0, 1.0))
+
+        spd_use = v_nom if v_nom < 5.0 else (v_nom / 6000.0 if v_nom < 2000.0 else speed_ms_default)
+        # Generar puntos representativos en las zonas calientes del túnel para ese evento real
+        for x_frac in (0.35, 0.50, 0.65):
+            x_q = total_len * x_frac
+            z_idx = min(int(np.searchsorted(zone_edges, x_q, side="right")), n_z - 1)
+            t_c_z = float(t_cams_row[z_idx])
+            t_p_z = max(float(rec.get("infeed_temp_c", 4.5)), t_c_z - 2.2)
+            feat = [
+                x_q / max(total_len, 1.0),
+                t_c_z / 80.0,
+                t_p_z / 80.0,
+                max(0.0, t_c_z - t_p_z) / 40.0,
+                float(tot_stop_min) / 40.0,
+                float(eff_drop) / 20.0,
+                float(standby_floor_c) / 60.0,
+                float(tau_chamber_min) / 12.0,
+                float(spd_use) / 0.15,
+                float(rec["avg_heat_up_coeff"]) * 100.0,
+                float(rec["avg_heat_down_coeff"]) * 100.0,
+                float(rec["setpoint_pu"]) / 50.0,
+                float(n_st) / 6.0,
+                float(run_bt) / 10.0,
+            ]
+            targ = [
+                float(up_after) / 50.0,
+                float(up_gain) / 30.0,
+                float(max(t_cam_hot, t_c_z)) / 80.0,
+            ]
+            X_real.append(feat)
+            Y_real.append(targ)
+
+    return X_real, Y_real, f"Extraídas {len(X_real)} muestras reales desde {len(grouped_events)} episodios del CSV de planta."
+
 RECIPES_DB = {
     "001 - 354ml Can - 30 PU, 90000 Bph CS": {
         "product_no": "001",
@@ -1373,6 +1707,7 @@ def simulate_tunnel_with_stoppage_and_standby(
     dt_sec: float = 5.0,
     num_stops: int = 1,
     run_between_min: float = 3.0,
+    tau_mult_per_zone: np.ndarray | None = None,
 ):
     """
     Simula transitorios de parada única o múltiples paradas sucesivas con:
@@ -1403,7 +1738,11 @@ def simulate_tunnel_with_stoppage_and_standby(
     n_stops_clean = max(1, int(num_stops))
     per_stop_sec = max(float(stop_duration_min) * 60.0, 0.0) / n_stops_clean
     n_steps_per_stop = max(1, int(round(per_stop_sec / dt_sec))) if per_stop_sec > 0 else 0
-    tau_sec = max(float(tau_chamber_min) * 60.0, 15.0)
+    tau_base_sec = max(float(tau_chamber_min) * 60.0, 15.0)
+    if tau_mult_per_zone is not None and len(tau_mult_per_zone) == len(zone_temps):
+        tau_sec_vec = np.maximum(tau_base_sec * np.asarray(tau_mult_per_zone, dtype=float), 15.0)
+    else:
+        tau_sec_vec = np.full(len(zone_temps), tau_base_sec, dtype=float)
     run_between_sec = max(float(run_between_min) * 60.0, 0.0)
 
     standby_targets = np.array(
@@ -1437,7 +1776,7 @@ def simulate_tunnel_with_stoppage_and_standby(
 
             # Fase A: Parada k en la posición x_curr con enfriamiento gradual de cámaras hacia Standby (< 55°C)
             for _ in range(n_steps_per_stop):
-                ch_temps_dyn = ch_temps_dyn + (standby_targets - ch_temps_dyn) * (1.0 - np.exp(-dt_sec / tau_sec))
+                ch_temps_dyn = ch_temps_dyn + (standby_targets - ch_temps_dyn) * (1.0 - np.exp(-dt_sec / tau_sec_vec))
                 z_idx = min(int(np.searchsorted(zone_edges, x_curr, side="right")), len(zone_temps) - 1)
                 t_ch_local = float(ch_temps_dyn[z_idx])
                 k = k_up if t_ch_local >= t_prod else k_down
@@ -1458,7 +1797,7 @@ def simulate_tunnel_with_stoppage_and_standby(
                         x_curr += dx_step
                         # Recuperación térmica de cámaras hacia setpoint nominal
                         ch_temps_dyn = ch_temps_dyn + (zone_temps - ch_temps_dyn) * (
-                            1.0 - np.exp(-dt_step / (tau_sec * 1.15))
+                            1.0 - np.exp(-dt_step / (tau_sec_vec * 1.15))
                         )
                         rz_idx = min(int(np.searchsorted(zone_edges, x_curr, side="right")), len(zone_temps) - 1)
                         t_ch_local = float(ch_temps_dyn[rz_idx])
@@ -1478,7 +1817,7 @@ def simulate_tunnel_with_stoppage_and_standby(
             for _ in range(rem_steps):
                 x_curr += dx_rem
                 ch_temps_dyn = ch_temps_dyn + (zone_temps - ch_temps_dyn) * (
-                    1.0 - np.exp(-dt_rem / (tau_sec * 1.15))
+                    1.0 - np.exp(-dt_rem / (tau_sec_vec * 1.15))
                 )
                 rz_idx = min(int(np.searchsorted(zone_edges, x_curr, side="right")), len(zone_temps) - 1)
                 t_ch_eff = float(ch_temps_dyn[rz_idx])
@@ -1533,11 +1872,16 @@ def train_and_predict_stoppage_nn(
     n_samples: int = 240,
     num_stops: int = 1,
     run_between_min: float = 3.0,
+    tau_mult_per_zone: np.ndarray | None = None,
+    continue_training: bool = True,
+    weights_path: str = "pesos_nn_pasteurizador.npz",
+    real_X: list | None = None,
+    real_Y: list | None = None,
 ):
     """
-    Entrena un perceptrón multicapa (MLP) sobre la receta editada y su envolvente operativa
-    para predecir la respuesta no lineal del pasteurizador frente a 1 parada prolongada o
-    múltiples paradas sucesivas con enfriamiento de cámaras en estadio Standby (< 55 °C).
+    Entrena o continúa entrenando un perceptrón multicapa (MLP) con persistencia de pesos en disco,
+    combinando la física del gemelo digital (11 zonas Krones / configuración manual) con muestras
+    reales opcionales extraídas de .CSV de planta.
     """
     rng = np.random.default_rng(42)
     n_z = len(zone_temps)
@@ -1547,7 +1891,14 @@ def train_and_predict_stoppage_nn(
     X_rows = []
     Y_rows = []
 
-    # Escenario exacto actual + equivalente 1 sola parada prolongada para que el modelo aprenda ambos regímenes
+    # Incluir muestras reales de planta (con peso reforzado) si el usuario subió un CSV
+    if real_X and real_Y and len(real_X) == len(real_Y):
+        repeat_real = max(1, min(6, int(round(120 / max(len(real_X), 1)))))
+        for _ in range(repeat_real):
+            X_rows.extend(real_X)
+            Y_rows.extend(real_Y)
+
+    # Escenario exacto actual + equivalente 1 sola parada prolongada para aprender ambos regímenes
     scenarios = [
         (
             float(stop_duration_min),
@@ -1598,6 +1949,7 @@ def train_and_predict_stoppage_nn(
             dt_sec=10.0,
             num_stops=s_count,
             run_between_min=s_run,
+            tau_mult_per_zone=tau_mult_per_zone,
         )
         if df_s.empty:
             continue
@@ -1635,7 +1987,9 @@ def train_and_predict_stoppage_nn(
     Y = np.asarray(Y_rows, dtype=np.float32)
 
     loss_history = []
-    backend_used = "PyTorch MLP (3 capas ocultas SiLU)" if TORCH_AVAILABLE else "NumPy MLP (Adam)"
+    total_epochs_acc = int(epochs)
+    loaded_prev = False
+    pth_file = weights_path.replace(".npz", ".pth")
 
     if TORCH_AVAILABLE:
         import torch
@@ -1649,7 +2003,18 @@ def train_and_predict_stoppage_nn(
             nn.SiLU(),
             nn.Linear(36, 3),
         )
-        optimizer = torch.optim.Adam(model.parameters(), lr=float(lr))
+        if continue_training and os.path.exists(pth_file):
+            try:
+                ckpt = torch.load(pth_file, map_location="cpu")
+                if "state_dict" in ckpt:
+                    model.load_state_dict(ckpt["state_dict"])
+                    total_epochs_acc = int(ckpt.get("total_epochs", 0)) + int(epochs)
+                    loaded_prev = True
+            except Exception:
+                loaded_prev = False
+
+        eff_lr = float(lr) * (0.45 if loaded_prev else 1.0)
+        optimizer = torch.optim.Adam(model.parameters(), lr=eff_lr)
         criterion = nn.HuberLoss(delta=0.15)
         x_t = torch.from_numpy(X)
         y_t = torch.from_numpy(Y)
@@ -1663,7 +2028,18 @@ def train_and_predict_stoppage_nn(
             optimizer.step()
             loss_history.append(float(loss.item()))
 
+        try:
+            torch.save({"state_dict": model.state_dict(), "total_epochs": total_epochs_acc}, pth_file)
+        except Exception:
+            pass
+
         model.eval()
+        backend_used = (
+            f"PyTorch MLP ({total_epochs_acc} épocas acum.)"
+            if loaded_prev
+            else f"PyTorch MLP ({total_epochs_acc} épocas, nuevo)"
+        )
+
         def predict_fn(x_in: np.ndarray) -> np.ndarray:
             with torch.no_grad():
                 return model(torch.from_numpy(x_in.astype(np.float32))).numpy()
@@ -1677,6 +2053,22 @@ def train_and_predict_stoppage_nn(
         W3 = rng_w.normal(0, 0.18, (h2, d_out)).astype(np.float32)
         b3 = np.zeros((1, d_out), dtype=np.float32)
 
+        if continue_training and os.path.exists(weights_path):
+            try:
+                data_w = np.load(weights_path)
+                if data_w["W1"].shape == W1.shape:
+                    W1 = data_w["W1"].astype(np.float32)
+                    b1 = data_w["b1"].astype(np.float32)
+                    W2 = data_w["W2"].astype(np.float32)
+                    b2 = data_w["b2"].astype(np.float32)
+                    W3 = data_w["W3"].astype(np.float32)
+                    b3 = data_w["b3"].astype(np.float32)
+                    total_epochs_acc = int(data_w.get("total_epochs", 0)) + int(epochs)
+                    loaded_prev = True
+            except Exception:
+                loaded_prev = False
+
+        eff_lr = float(lr) * (0.45 if loaded_prev else 1.0)
         params = [W1, b1, W2, b2, W3, b3]
         m_adam = [np.zeros_like(p) for p in params]
         v_adam = [np.zeros_like(p) for p in params]
@@ -1710,7 +2102,27 @@ def train_and_predict_stoppage_nn(
                 v_adam[idx_p] = 0.999 * v_adam[idx_p] + 0.001 * (g ** 2)
                 m_hat = m_adam[idx_p] / (1.0 - 0.9 ** step_i)
                 v_hat = v_adam[idx_p] / (1.0 - 0.999 ** step_i)
-                p -= float(lr) * m_hat / (np.sqrt(v_hat) + 1e-8)
+                p -= eff_lr * m_hat / (np.sqrt(v_hat) + 1e-8)
+
+        try:
+            np.savez(
+                weights_path,
+                W1=W1,
+                b1=b1,
+                W2=W2,
+                b2=b2,
+                W3=W3,
+                b3=b3,
+                total_epochs=np.array(total_epochs_acc),
+            )
+        except Exception:
+            pass
+
+        backend_used = (
+            f"NumPy MLP ({total_epochs_acc} épocas acum.)"
+            if loaded_prev
+            else f"NumPy MLP ({total_epochs_acc} épocas, nuevo)"
+        )
 
         def predict_fn(x_in: np.ndarray) -> np.ndarray:
             a1_p = np.tanh(x_in @ W1 + b1)
@@ -1730,6 +2142,7 @@ def train_and_predict_stoppage_nn(
         dt_sec=5.0,
         num_stops=n_stops_clean,
         run_between_min=run_between_min,
+        tau_mult_per_zone=tau_mult_per_zone,
     )
 
     # 2) Escenario de contraste: 1 sola parada prolongada de igual tiempo total detenido
@@ -1745,6 +2158,7 @@ def train_and_predict_stoppage_nn(
         dt_sec=5.0,
         num_stops=1,
         run_between_min=0.0,
+        tau_mult_per_zone=tau_mult_per_zone,
     )
 
     x_eval_multi = []
@@ -1783,6 +2197,7 @@ def train_and_predict_stoppage_nn(
     phys_summary["single_stop_pu_max"] = float(single_summary["pu_max_stop"])
     phys_summary["single_stop_overpasteurized_pct"] = float(single_summary["overpasteurized_pct"])
     phys_summary["single_stop_underpasteurized_pct"] = float(single_summary["underpasteurized_pct"])
+    phys_summary["total_epochs_acc"] = int(total_epochs_acc)
 
     return df_phys, phys_summary, loss_history, backend_used
 
@@ -1925,6 +2340,7 @@ def main():
         arquitectura = st.selectbox(
             "Arquitectura del Túnel",
             ["1 Piso (Single-Deck)", "2 Pisos (Double-Deck)"],
+            index=1,
         )
         decks = 1 if "1 Piso" in arquitectura else 2
         n_zones = st.selectbox("Número de Cámaras / Zonas", [9, 10, 11, 12], index=2)
@@ -1932,15 +2348,21 @@ def main():
             "Longitud Total del Túnel (m)",
             min_value=10.0,
             max_value=45.0,
-            value=22.0,
-            step=0.5,
+            value=20.9,
+            step=0.1,
         )
         belt_width = st.slider(
             "Ancho Útil del Pasteurizador (m)",
             min_value=1.5,
             max_value=6.0,
-            value=4.5,
-            step=0.1,
+            value=4.146,
+            step=0.05,
+        )
+        use_krones_geom = st.checkbox(
+            "Usar perfil escalonado Krones (1.65m / 2.20m / 1.65m) e inercia por agua/spray",
+            value=True,
+            help="Si se desactiva, todas las cámaras tienen igual longitud (Longitud Total / N° Zonas).",
+            key="chk_krones_geom",
         )
 
         # Fuente de recetas: .csv (subido o en repo), .xlsx normalizado o carpeta con .txt de Krones
@@ -2058,13 +2480,23 @@ def main():
                 key="nn_tau_chamber_min",
             )
             nn_epochs = st.select_slider(
-                "Épocas de entrenamiento NN",
+                "Épocas adicionales de entrenamiento NN",
                 options=[80, 120, 160, 240, 320],
                 value=160,
                 key="nn_epochs_slider",
             )
+            nn_continue = st.checkbox(
+                "Continuar entrenamiento (acumular pesos guardados)",
+                value=True,
+                key="nn_continue_chk",
+            )
+            nn_plant_csv = st.file_uploader(
+                "CSV real de planta (cámaras, UP, vapor, cinta)",
+                type=["csv"],
+                key="nn_plant_csv_uploader",
+            )
             nn_train_clicked = st.button(
-                "Entrenar Red Neuronal con Receta Editada",
+                "Entrenar / Continuar Red Neuronal",
                 use_container_width=True,
                 key="btn_train_nn_stoppage",
             )
@@ -2189,7 +2621,7 @@ def main():
         active_temps = propuesta_camaras
     else:
         active_temps = st.session_state.opt_map.get(rec_token, propuesta_camaras)
-    zone_lengths = np.full(n_zones, total_len / n_zones)
+    zone_lengths, tau_mult_zones, zone_roles = compute_zone_physics_arrays(n_zones, total_len, use_krones_geometry=use_krones_geom)
 
     st.subheader("Variables Operativas: Setpoints de Temperatura por Cámara")
     zone_temps = []
@@ -2239,6 +2671,24 @@ def main():
 
     max_dist = float(df_prof["Distancia (m)"].max()) if not df_prof.empty else float(total_len)
     default_cursor = round(min(max_dist, max(0.0, total_len * 0.65)), 2)
+
+    with st.expander("📋 Especificaciones de Diseño Krones (Project 7025508 / P1608241) y Geometría Activa", expanded=False):
+        st.caption(
+            f"Referencia teórica Krones: 20.9 m × 4.146 m (173.3 m², 2 pisos) | "
+            f"Vapor diseño: {KRONES_DESIGN_SPEC['steam_design_kgh']:.0f} kg/h (Balance: {KRONES_DESIGN_SPEC['steam_balanced_kgh']:.0f} kg/h, Run-in: {KRONES_DESIGN_SPEC['steam_run_in_kgh']:.0f} kg/h) | "
+            f"Suministro/Retorno Past: {KRONES_DESIGN_SPEC['design_supply_to_past_c']:.1f} °C / {KRONES_DESIGN_SPEC['design_return_from_past_c']:.1f} °C | "
+            f"Chilled Water: {KRONES_DESIGN_SPEC['chilled_water_temp_c']:.1f} °C | Tower Water: {KRONES_DESIGN_SPEC['tower_water_temp_c']:.1f} °C."
+        )
+        df_z_spec = pd.DataFrame(
+            {
+                "Cámara": [f"Cámara {i + 1}" for i in range(n_zones)],
+                "Función": zone_roles,
+                "Longitud Activa (m)": np.round(zone_lengths, 3),
+                "Setpoint Actual (°C)": np.round(zone_temps_arr, 1),
+                "Factor Inercia τ": np.round(tau_mult_zones, 3),
+            }
+        )
+        st.dataframe(df_z_spec, use_container_width=True, hide_index=True)
 
     st.markdown("### Cursor de Botella (`botella.png`) en el Túnel")
     dist_cursor = st.slider(
@@ -2357,6 +2807,18 @@ def main():
 
         if nn_train_clicked:
             with st.spinner("Entrenando red neuronal sobre la receta editada y transitorios de parada..."):
+                real_X_csv, real_Y_csv, csv_nn_msg = parse_plant_csv_to_training_samples(
+                    uploaded_csv=nn_plant_csv,
+                    zone_temps=zone_temps_arr,
+                    zone_lengths_m=zone_lengths,
+                    speed_ms_default=speed_ms,
+                    rec=receta_activa,
+                    standby_drop_c=nn_standby_drop,
+                    standby_floor_c=nn_standby_floor,
+                    tau_chamber_min=nn_tau_min,
+                )
+                if csv_nn_msg:
+                    st.info(csv_nn_msg)
                 df_nn_stop, stop_summary, loss_hist, backend_txt = train_and_predict_stoppage_nn(
                     zone_temps=zone_temps_arr,
                     zone_lengths_m=zone_lengths,
@@ -2369,6 +2831,10 @@ def main():
                     epochs=nn_epochs,
                     num_stops=nn_num_stops,
                     run_between_min=nn_run_between,
+                    tau_mult_per_zone=tau_mult_zones,
+                    continue_training=nn_continue,
+                    real_X=real_X_csv,
+                    real_Y=real_Y_csv,
                 )
                 st.session_state["nn_stoppage_result"] = {
                     "df": df_nn_stop,
@@ -2393,6 +2859,18 @@ def main():
             )
             if st.button("Generar y Entrenar Red Neuronal Ahora", key="btn_train_nn_main"):
                 with st.spinner("Entrenando red neuronal sobre la receta editada y transitorios de parada..."):
+                    real_X_csv, real_Y_csv, csv_nn_msg = parse_plant_csv_to_training_samples(
+                        uploaded_csv=nn_plant_csv,
+                        zone_temps=zone_temps_arr,
+                        zone_lengths_m=zone_lengths,
+                        speed_ms_default=speed_ms,
+                        rec=receta_activa,
+                        standby_drop_c=nn_standby_drop,
+                        standby_floor_c=nn_standby_floor,
+                        tau_chamber_min=nn_tau_min,
+                    )
+                    if csv_nn_msg:
+                        st.info(csv_nn_msg)
                     df_nn_stop, stop_summary, loss_hist, backend_txt = train_and_predict_stoppage_nn(
                         zone_temps=zone_temps_arr,
                         zone_lengths_m=zone_lengths,
@@ -2405,6 +2883,10 @@ def main():
                         epochs=nn_epochs,
                         num_stops=nn_num_stops,
                         run_between_min=nn_run_between,
+                        tau_mult_per_zone=tau_mult_zones,
+                        continue_training=nn_continue,
+                        real_X=real_X_csv,
+                        real_Y=real_Y_csv,
                     )
                     st.session_state["nn_stoppage_result"] = {
                         "df": df_nn_stop,
