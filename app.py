@@ -187,17 +187,19 @@ def parse_plant_csv_to_training_samples(
     tau_chamber_min: float,
 ) -> tuple[list[list[float]], list[list[float]], str]:
     """
-    Procesa un .CSV de planta con temperaturas de cámaras, UP de proceso, flujo de vapor (caudal)
-    y velocidad de cintas (serie temporal o eventos resumidos) y extrae muestras reales (X, Y)
-    para entrenar o afinar la red neuronal.
+    Procesa uno o varios .CSV de planta (o un DataFrame ya combinado) con temperaturas de cámaras,
+    UP de proceso, flujo de vapor (caudal) y velocidad de cintas y extrae muestras reales (X, Y).
     """
     if uploaded_csv is None:
         return [], [], ""
 
-    try:
-        df_raw = _leer_csv_flexible(uploaded_csv)
-    except Exception as exc:
-        return [], [], f"Error leyendo CSV de proceso: {exc}"
+    if isinstance(uploaded_csv, pd.DataFrame):
+        df_raw = uploaded_csv
+        merge_info = ""
+    else:
+        df_raw, merge_info = merge_separate_plant_csvs(uploaded_csv)
+        if df_raw is None:
+            return [], [], merge_info or "Error leyendo CSV de proceso."
 
     if df_raw is None or df_raw.empty:
         return [], [], "El CSV de proceso está vacío."
@@ -301,7 +303,8 @@ def parse_plant_csv_to_training_samples(
             X_real.append(feat)
             Y_real.append(targ)
 
-        return X_real, Y_real, f"Extraídas {len(X_real)} muestras de eventos reales del CSV."
+        prefix_m = f"{merge_info} | " if merge_info else ""
+        return X_real, Y_real, f"{prefix_m}Extraídas {len(X_real)} muestras de eventos reales del CSV."
 
     # Caso B: Serie temporal continua (velocidad de cinta, temperaturas de cámaras, vapor y UP)
     up_ser = pd.to_numeric(df_raw[col_up], errors="coerce").ffill().bfill()
@@ -427,7 +430,8 @@ def parse_plant_csv_to_training_samples(
             X_real.append(feat)
             Y_real.append(targ)
 
-    return X_real, Y_real, f"Extraídas {len(X_real)} muestras reales desde {len(grouped_events)} episodios del CSV de planta."
+    prefix_m = f"{merge_info} | " if merge_info else ""
+    return X_real, Y_real, f"{prefix_m}Extraídas {len(X_real)} muestras reales desde {len(grouped_events)} episodios del CSV de planta."
 
 RECIPES_DB = {
     "001 - 354ml Can - 30 PU, 90000 Bph CS": {
@@ -1858,6 +1862,174 @@ def simulate_tunnel_with_stoppage_and_standby(
     return df_res, summary
 
 
+def compute_nn_error_metrics(
+    df_stop: pd.DataFrame,
+    zone_lengths_m: np.ndarray,
+    zone_roles: list[str] | None = None,
+) -> tuple[dict, pd.DataFrame]:
+    """
+    Calcula MAE, RMSE, MAPE (%), Sesgo (Bias) y Error Máximo por zona del túnel
+    comparando las predicciones de la red neuronal contra la referencia física.
+    """
+    if df_stop is None or df_stop.empty:
+        return {}, pd.DataFrame()
+
+    y_true = pd.to_numeric(df_stop["UPs Finales Totales"], errors="coerce").to_numpy(dtype=float)
+    y_pred = pd.to_numeric(df_stop["UPs Predichas Red Neuronal"], errors="coerce").to_numpy(dtype=float)
+    valid = np.isfinite(y_true) & np.isfinite(y_pred)
+    if not np.any(valid):
+        return {}, pd.DataFrame()
+
+    yt = y_true[valid]
+    yp = y_pred[valid]
+    err = yp - yt
+    abs_err = np.abs(err)
+
+    mae = float(np.mean(abs_err))
+    rmse = float(np.sqrt(np.mean(err ** 2)))
+    bias = float(np.mean(err))
+    denom = np.maximum(np.abs(yt), 0.25)
+    mape = float(np.mean(abs_err / denom) * 100.0)
+
+    edges = np.cumsum(zone_lengths_m)
+    x_vals = pd.to_numeric(df_stop["Distancia de Parada (m)"], errors="coerce").to_numpy(dtype=float)[valid]
+    zone_rows = []
+    for z_i, z_end in enumerate(edges):
+        z_start = 0.0 if z_i == 0 else float(edges[z_i - 1])
+        if z_i == len(edges) - 1:
+            mask_z = (x_vals >= z_start) & (x_vals <= z_end + 1e-6)
+        else:
+            mask_z = (x_vals >= z_start) & (x_vals < z_end)
+        if not np.any(mask_z):
+            z_mid = 0.5 * (z_start + float(z_end))
+            nearest_i = int(np.argmin(np.abs(x_vals - z_mid)))
+            mask_z = np.zeros_like(x_vals, dtype=bool)
+            mask_z[nearest_i] = True
+
+        e_z = err[mask_z]
+        ae_z = abs_err[mask_z]
+        yt_z = yt[mask_z]
+        role_txt = zone_roles[z_i] if (zone_roles and z_i < len(zone_roles)) else "zona"
+        zone_rows.append(
+            {
+                "Zona": f"Cámara {z_i + 1} ({role_txt})",
+                "Tramo (m)": f"{z_start:.2f} – {float(z_end):.2f}",
+                "MAE (UP)": round(float(np.mean(ae_z)), 3),
+                "RMSE (UP)": round(float(np.sqrt(np.mean(e_z ** 2))), 3),
+                "Sesgo / Bias (UP)": round(float(np.mean(e_z)), 3),
+                "Error Máx. |ΔUP|": round(float(np.max(ae_z)), 3),
+                "MAPE (%)": round(float(np.mean(ae_z / np.maximum(np.abs(yt_z), 0.25)) * 100.0), 1),
+            }
+        )
+
+    df_z_err = pd.DataFrame(zone_rows)
+    worst_idx = int(df_z_err["Error Máx. |ΔUP|"].idxmax()) if not df_z_err.empty else 0
+    worst_zone = df_z_err.loc[worst_idx, "Zona"] if not df_z_err.empty else "N/A"
+    max_err_val = float(df_z_err.loc[worst_idx, "Error Máx. |ΔUP|"]) if not df_z_err.empty else float(np.max(abs_err))
+
+    metrics_summary = {
+        "mae": mae,
+        "rmse": rmse,
+        "mape": mape,
+        "bias": bias,
+        "max_err": max_err_val,
+        "worst_zone": worst_zone,
+    }
+    return metrics_summary, df_z_err
+
+
+def merge_separate_plant_csvs(uploaded_files) -> tuple[pd.DataFrame | None, str]:
+    """
+    Combina múltiples archivos .CSV separados (ej. C5, C6, C7, C8, UP, Caudal de Vapor, Velocidad)
+    en un único DataFrame alineado por timestamp o índice de muestra.
+    """
+    if not uploaded_files:
+        return None, ""
+
+    files_list = uploaded_files if isinstance(uploaded_files, (list, tuple)) else [uploaded_files]
+    if len(files_list) == 1:
+        try:
+            df_one = _leer_csv_flexible(files_list[0])
+            return df_one, f"Archivo cargado: {getattr(files_list[0], 'name', 'CSV')} ({len(df_one)} filas)."
+        except Exception as exc:
+            return None, f"Error al leer CSV: {exc}"
+
+    merged_df = None
+    loaded_names = []
+
+    for idx_f, f_obj in enumerate(files_list):
+        try:
+            df_cur = _leer_csv_flexible(f_obj)
+        except Exception as exc:
+            return None, f"Error leyendo '{getattr(f_obj, 'name', idx_f)}': {exc}"
+
+        if df_cur is None or df_cur.empty:
+            continue
+
+        fname = getattr(f_obj, "name", f"archivo_{idx_f + 1}.csv")
+        loaded_names.append(fname)
+        stem_low = os.path.splitext(fname)[0].strip().lower()
+
+        t_col = None
+        for c in df_cur.columns:
+            c_low = str(c).strip().lower()
+            if any(k in c_low for k in ("timestamp", "fecha", "hora", "time", "tiempo")):
+                t_col = c
+                break
+
+        df_work = df_cur.copy()
+        if t_col is not None:
+            df_work["_ts_key"] = pd.to_datetime(df_work[t_col], errors="coerce")
+            df_work = df_work.dropna(subset=["_ts_key"]).sort_values("_ts_key")
+            df_work["_ts_key"] = df_work["_ts_key"].dt.round("1s")
+            df_work = df_work.drop_duplicates(subset=["_ts_key"], keep="last")
+        else:
+            df_work["_idx_key"] = np.arange(len(df_work))
+
+        rename_map = {}
+        for c in df_work.columns:
+            if c in ("_ts_key", "_idx_key", t_col):
+                continue
+            c_low = str(c).strip().lower()
+            if c_low in ("valor", "value", "medicion", "medición", "dato", "data", "pv"):
+                if "up" in stem_low or "pu" in stem_low:
+                    rename_map[c] = "up_proceso"
+                elif "vapor" in stem_low or "steam" in stem_low or "caudal" in stem_low:
+                    rename_map[c] = "flujo_vapor"
+                elif "vel" in stem_low or "cinta" in stem_low or "speed" in stem_low:
+                    rename_map[c] = "velocidad_cinta"
+                else:
+                    rename_map[c] = f"temp_cam_{stem_low}"
+        if rename_map:
+            df_work = df_work.rename(columns=rename_map)
+
+        if merged_df is not None:
+            overlap = [c for c in df_work.columns if c in merged_df.columns and c not in ("_ts_key", "_idx_key")]
+            for ov in overlap:
+                df_work = df_work.rename(columns={ov: f"{ov}_{idx_f + 1}"})
+
+        if merged_df is None:
+            merged_df = df_work
+        else:
+            join_key = "_ts_key" if ("_ts_key" in merged_df.columns and "_ts_key" in df_work.columns) else "_idx_key"
+            if join_key == "_ts_key":
+                merged_df = pd.merge_asof(
+                    merged_df.sort_values("_ts_key"),
+                    df_work.sort_values("_ts_key"),
+                    on="_ts_key",
+                    direction="nearest",
+                    tolerance=pd.Timedelta("15s"),
+                )
+            else:
+                merged_df = pd.merge(merged_df, df_work, on="_idx_key", how="outer").sort_values("_idx_key")
+
+    if merged_df is None or merged_df.empty:
+        return None, "No se pudieron combinar los CSV subidos."
+
+    merged_df = merged_df.ffill().bfill()
+    return merged_df, f"Combinados {len(loaded_names)} CSV ({', '.join(loaded_names)}) -> {len(merged_df)} filas alineadas."
+
+
 def train_and_predict_stoppage_nn(
     zone_temps: np.ndarray,
     zone_lengths_m: np.ndarray,
@@ -2491,8 +2663,9 @@ def main():
                 key="nn_continue_chk",
             )
             nn_plant_csv = st.file_uploader(
-                "CSV real de planta (cámaras, UP, vapor, cinta)",
+                "CSV(s) reales de planta (podés subir varios por separado: C5..C8, UP, vapor, cinta)",
                 type=["csv"],
+                accept_multiple_files=True,
                 key="nn_plant_csv_uploader",
             )
             nn_train_clicked = st.button(
@@ -2850,6 +3023,8 @@ def main():
                     "standby_drop": float(nn_standby_drop),
                     "tau_min": float(nn_tau_min),
                     "zone_temps": zone_temps_arr.copy(),
+                    "zone_lengths": zone_lengths.copy(),
+                    "zone_roles": list(zone_roles),
                 }
 
         if "nn_stoppage_result" not in st.session_state:
@@ -2902,6 +3077,8 @@ def main():
                         "standby_drop": float(nn_standby_drop),
                         "tau_min": float(nn_tau_min),
                         "zone_temps": zone_temps_arr.copy(),
+                    "zone_lengths": zone_lengths.copy(),
+                    "zone_roles": list(zone_roles),
                     }
                     st.rerun()
         else:
@@ -2969,6 +3146,33 @@ def main():
                 run_between_min=run_bt_res,
             )
             st.plotly_chart(fig_nn, use_container_width=True)
+
+            err_sum, df_z_err = compute_nn_error_metrics(
+                df_stop=df_nn_stop,
+                zone_lengths_m=res_nn.get("zone_lengths", zone_lengths),
+                zone_roles=res_nn.get("zone_roles", zone_roles),
+            )
+            if err_sum:
+                st.markdown("#### Métricas de Error de la Red Neuronal (vs. Referencia Física)")
+                e1, e2, e3, e4, e5 = st.columns(5)
+                e1.metric("MAE", f"{err_sum['mae']:.3f} UP")
+                e2.metric("RMSE", f"{err_sum['rmse']:.3f} UP")
+                e3.metric("MAPE", f"{err_sum['mape']:.1f} %")
+                e4.metric(
+                    "Sesgo (Bias)",
+                    f"{err_sum['bias']:+.3f} UP",
+                    delta="Sobreestima" if err_sum["bias"] > 0 else "Subestima",
+                    delta_color="off",
+                )
+                e5.metric(
+                    "Error Máx. por Zona",
+                    f"{err_sum['max_err']:.3f} UP",
+                    delta=err_sum["worst_zone"],
+                    delta_color="off",
+                )
+            if not df_z_err.empty:
+                with st.expander("Ver Error Detallado por Zona del Túnel (MAE, RMSE, MAPE, Bias y Máx.)", expanded=False):
+                    st.dataframe(df_z_err, use_container_width=True, hide_index=True)
 
             dl_nn_csv = df_nn_stop.to_csv(index=False).encode("utf-8-sig")
             st.download_button(
