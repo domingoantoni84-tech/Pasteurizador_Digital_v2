@@ -115,19 +115,20 @@ KRONES_DESIGN_SPEC = {
     "chilled_water_temp_c": 10.0,
     "tower_water_temp_c": 22.0,
     "tower_water_phe_temp_c": 24.0,
-    "steam_balanced_kgh": 1761.0,
+    "steam_balanced_kgh": 2220.0,
     "steam_worst_case_kgh": 2507.0,
     "steam_design_kgh": 3136.0,
-    "steam_run_in_kgh": 4131.0,
+    "steam_run_in_kgh": 5414.0,
+    "he_design_flow_m3h_85c": 75.8,
     "design_supply_to_past_c": 85.0,
     "design_return_from_past_c": 55.6,
     "cooling_return_temp_c": 42.5,
-    "cooling_flow_m3h": 41.7,
+    "cooling_flow_m3h": 53.4,
     "buffer_volume_m3": 0.9,
     "total_volume_m3": 13.3,
-    "belt_load_kg_m2": 94.1,
-    "package_weight_g": 365.5,
-    "heat_capacity_jk": 1492.2,
+    "belt_load_kg_m2": 125.9,
+    "package_weight_g": 487.0,
+    "heat_capacity_jk": 1992.6,
 }
 
 
@@ -1012,6 +1013,42 @@ RECIPES_DB = {
         "past_par_z": 6.946803,
         "zone_setpoints_c": [30.0, 43.0, 56.0, 63.0, 64.5, 64.0, 56.0, 43.0, 32.0, 27.0, 24.0],
     },
+    "201 - 710ml Can - 35 PU (Krones 7025508)": {
+        "product_no": "201",
+        "name": "710ml Can - 35 PU (Krones Ref)",
+        "volume_ml": 710,
+        "setpoint_pu": 35.0,
+        "capacity_bph": 60000,
+        "diameter_m": 0.0729,
+        "heat_capacity_jk": 3002.8,
+        "avg_heat_up_coeff": 0.006526,
+        "avg_heat_down_coeff": 0.009950,
+        "coldspot_lag_factor": 0.847,
+        "infeed_temp_c": 5.0,
+        "discharge_temp_c": 30.8,
+        "min_temp_pu_pickup_c": 55.0,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [28.4, 39.3, 51.5, 64.8, 64.8, 63.8, 63.8, 63.7, 45.3, 33.2, 22.1],
+    },
+    "104 - 473ml Can - 8 PU BUD (Krones 7025508)": {
+        "product_no": "104",
+        "name": "473ml Can - 8 PU BUD (Krones Ref)",
+        "volume_ml": 473,
+        "setpoint_pu": 8.0,
+        "capacity_bph": 90000,
+        "diameter_m": 0.0660,
+        "heat_capacity_jk": 1992.6,
+        "avg_heat_up_coeff": 0.009525,
+        "avg_heat_down_coeff": 0.011250,
+        "coldspot_lag_factor": 0.878,
+        "infeed_temp_c": 5.0,
+        "discharge_temp_c": 30.7,
+        "min_temp_pu_pickup_c": 55.0,
+        "past_par_x": 60.0,
+        "past_par_z": 6.946803,
+        "zone_setpoints_c": [28.3, 37.2, 47.9, 56.5, 58.5, 60.5, 60.5, 60.5, 42.2, 31.8, 21.7],
+    },
     "999 - Boil-out": {
         "product_no": "999",
         "name": "Boil-out",
@@ -1335,6 +1372,9 @@ def simulate_tunnel(
     x_list, t_list, sp_list, pu_list, z_list = [], [], [], [], []
     safe_speed = max(float(speed_ms), 1e-5)
 
+    lag_f = float(rec.get("coldspot_lag_factor", 1.0))
+    t_cs = float(rec["infeed_temp_c"])
+
     for idx, (z_temp, z_len) in enumerate(zip(zone_temps, zone_lengths_m), start=1):
         steps = max(1, int(round(float(z_len) / dx_m)))
         step_len = float(z_len) / steps
@@ -1346,9 +1386,14 @@ def simulate_tunnel(
                 else float(rec["avg_heat_down_coeff"])
             )
             t_prod = t_prod + (float(z_temp) - t_prod) * (1.0 - np.exp(-k * step_dt))
-            if t_prod >= float(rec["min_temp_pu_pickup_c"]):
+            if lag_f < 0.999:
+                t_cs = t_cs + (t_prod - t_cs) * (1.0 - np.exp(-(k * lag_f) * step_dt))
+                t_pu_eval = t_cs
+            else:
+                t_pu_eval = t_prod
+            if t_pu_eval >= float(rec["min_temp_pu_pickup_c"]):
                 pu_acc += (step_dt / 60.0) * (
-                    10.0 ** ((t_prod - float(rec["past_par_x"])) / float(rec["past_par_z"]))
+                    10.0 ** ((t_pu_eval - float(rec["past_par_x"])) / float(rec["past_par_z"]))
                 )
             pos_m += step_len
             x_list.append(round(pos_m, 2))
