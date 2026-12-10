@@ -2635,8 +2635,7 @@ def main():
 
     if "opt_map" not in st.session_state:
         st.session_state.opt_map = {}
-    if "custom_recipes_db" not in st.session_state:
-        st.session_state.custom_recipes_db = cargar_recetas_guardadas_usuario(n_zones=n_zones)
+
 
     with st.sidebar:
         st.header("Configuración de Túnel y Receta")
@@ -2694,8 +2693,15 @@ def main():
         recipes_db_activa, fuente_estado_msg = cargar_recetas_maestra_desde_fuente(
             fuente_krones_ruta, RECIPES_DB, n_zones=n_zones, uploaded_csv=csv_subido
         )
+        if "custom_recipes_db" not in st.session_state:
+            st.session_state.custom_recipes_db = cargar_recetas_guardadas_usuario(n_zones=n_zones)
         if st.session_state.custom_recipes_db:
-            recipes_db_activa = {**recipes_db_activa, **st.session_state.custom_recipes_db}
+            adapted_custom = {}
+            for k_c, v_c in st.session_state.custom_recipes_db.items():
+                v_copy = dict(v_c)
+                v_copy["zone_setpoints_c"] = adapt_zone_setpoints(v_c.get("zone_setpoints_c", []), n_zones)
+                adapted_custom[k_c] = v_copy
+            recipes_db_activa = {**recipes_db_activa, **adapted_custom}
         st.caption(fuente_estado_msg)
 
         pth_status = verificar_pesos_pytorch("modelo_pasterutizador.pth")
@@ -2722,7 +2728,7 @@ def main():
             )
             rec_token = f"gen_{vol_base}_{material_sel}_{decks}_{n_zones}"
         else:
-            receta_key = st.selectbox("Seleccionar receta (tabProduct)", list(recipes_db_activa.keys()))
+            receta_key = st.selectbox("Seleccionar receta", list(recipes_db_activa.keys()))
             base_rec = recipes_db_activa[receta_key].copy()
             base_rec["capacity_bph"] = (
                 int(base_rec["capacity_bph"] * decks)
